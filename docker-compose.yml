@@ -1,0 +1,132 @@
+name: quayhold
+
+x-service: &service
+  restart: unless-stopped
+  init: true
+  logging:
+    driver: json-file
+    options: { max-size: "10m", max-file: "3" }
+
+services:
+  traefik:
+    <<: *service
+    image: traefik:v3.8.0
+    pull_policy: never
+    environment:
+      HTTPS_PORT: ${HTTPS_PORT:-443}
+    ports:
+      - "${BIND_IP:-0.0.0.0}:${HTTP_PORT:-80}:80"
+      - "${BIND_IP:-0.0.0.0}:${HTTPS_PORT:-443}:443"
+      - "${BIND_IP:-0.0.0.0}:${LDAPS_PORT:-636}:636"
+      - "${BIND_IP:-0.0.0.0}:${DOT_PORT:-853}:853"
+    volumes:
+      - ./traefik/traefik.yml:/etc/traefik/traefik.yml:ro
+      - ./traefik/dynamic.yml:/etc/traefik/dynamic.yml:ro
+      - ./certs/server.crt:/certs/server.crt:ro
+      - ./certs/server.key:/certs/server.key:ro
+    networks: [front, backend]
+
+  ldap:
+    <<: *service
+    image: ${IMAGE_PREFIX:-quayhold}/ldap:${VERSION:-0.1.0}
+    build: { context: ., target: ldap }
+    environment:
+      LDAP_BASE_DN: ${LDAP_BASE_DN:?run qhctl init}
+      LDAP_ADMIN_PASSWORD: ${LDAP_ADMIN_PASSWORD:?run qhctl init}
+    volumes:
+      - ldap-db:/var/lib/ldap
+    ulimits: { nofile: 4096 }
+    networks: [backend]
+
+  samba:
+    <<: *service
+    image: ${IMAGE_PREFIX:-quayhold}/samba:${VERSION:-0.1.0}
+    build: { context: ., target: samba }
+    hostname: files
+    depends_on: [ldap]
+    environment:
+      LDAP_BASE_DN: ${LDAP_BASE_DN:?run qhctl init}
+      LDAP_ADMIN_PASSWORD: ${LDAP_ADMIN_PASSWORD:?run qhctl init}
+      NETBIOS_NAME: ${NETBIOS_NAME:-FILES}
+      WORKGROUP: ${WORKGROUP:-QUAYHOLD}
+    ports:
+      - "${BIND_IP:-0.0.0.0}:${SMB_PORT:-445}:445"
+    volumes:
+      - data:/data
+      - state:/state
+      - samba-private:/var/lib/samba
+    networks: [front, backend]
+
+  web:
+    <<: *service
+    image: ${IMAGE_PREFIX:-quayhold}/web:${VERSION:-0.1.0}
+    build: { context: ., target: web }
+    read_only: true
+    networks: [backend]
+
+  api:
+    <<: *service
+    image: ${IMAGE_PREFIX:-quayhold}/api:${VERSION:-0.1.0}
+    build: { context: ., target: api }
+    depends_on: [ldap, samba, store]
+    environment:
+      LDAP_URL: ldap://ldap:389
+      LDAP_BASE_DN: ${LDAP_BASE_DN:?run qhctl init}
+      LDAP_ADMIN_PASSWORD: ${LDAP_ADMIN_PASSWORD:?run qhctl init}
+      ADMIN_USER: ${ADMIN_USER:-admin}
+      ADMIN_PASSWORD: ${ADMIN_PASSWORD:?run qhctl init}
+      DOMAIN: ${DOMAIN:-quayhold.home.arpa}
+      LAN_IP: ${LAN_IP:?run qhctl init}
+      STORE_URL: http://store:3900
+      STORE_ADMIN_URL: http://store:3903
+      STORE_ADMIN_TOKEN: ${STORE_ADMIN_TOKEN:?run qhctl repair}
+      STORE_KEY_ID: ${STORE_KEY_ID:?run qhctl repair}
+      STORE_SECRET: ${STORE_SECRET:?run qhctl repair}
+      BACKUP_DIR: /backup
+    volumes:
+      # Where mirrored backups go: set BACKUP_DIR in .env to a folder on another disk.
+      - ${BACKUP_DIR:-./backup}:/backup
+      - data:/data
+      - state:/state
+      - dns:/dns
+    networks: [backend]
+
+  store:
+    <<: *service
+    image: dxflrs/garage:v2.1.0
+    pull_policy: never
+    environment:
+      GARAGE_RPC_SECRET: ${STORE_RPC_SECRET:?run qhctl repair}
+      GARAGE_ADMIN_TOKEN: ${STORE_ADMIN_TOKEN:?run qhctl repair}
+    volumes:
+      - ./store/garage.toml:/etc/garage.toml:ro
+      - store-meta:/meta
+      - store-data:/data
+    networks: [backend]
+
+  dns:
+    <<: *service
+    image: ${IMAGE_PREFIX:-quayhold}/dns:${VERSION:-0.1.0}
+    build: { context: ., target: dns }
+    environment:
+      DNS_FORWARDER: ${DNS_FORWARDER:-}
+    ports:
+      - "${BIND_IP:-0.0.0.0}:${DNS_PORT:-53}:53/udp"
+      - "${BIND_IP:-0.0.0.0}:${DNS_PORT:-53}:53/tcp"
+    volumes:
+      - dns:/dns
+    networks: [front, backend]
+
+networks:
+  front: {}
+  backend:
+    internal: true
+
+volumes:
+  ldap-db: {}
+  samba-private: {}
+  data: {}
+  state: {}
+  dns: {}
+  store-meta: {}
+  store-data: {}

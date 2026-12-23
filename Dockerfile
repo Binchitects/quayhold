@@ -1,0 +1,55 @@
+# The build needs only these base images; no external Dockerfile frontend.
+FROM node:22-alpine AS frontend
+WORKDIR /ui
+COPY frontend/package.json frontend/package-lock.json ./
+RUN npm ci --no-audit --no-fund
+COPY frontend ./
+RUN npm run build
+
+FROM rust:1.100.0-slim-trixie AS build
+WORKDIR /src
+COPY Cargo.toml Cargo.lock* ./
+COPY crates crates
+RUN cargo build --release -p qh-api -p qh-ui -p qh-dns -p qh-init -p qh-quota \
+ && RUSTFLAGS="-C target-feature=+crt-static" cargo build --release -p qh-ctl --target x86_64-unknown-linux-gnu
+
+FROM scratch AS qhctl
+COPY --from=build /src/target/x86_64-unknown-linux-gnu/release/qhctl /qhctl
+
+FROM debian:trixie-slim AS api
+RUN apt-get update && apt-get install -y --no-install-recommends acl && rm -rf /var/lib/apt/lists/*
+COPY --from=build /src/target/release/qh-api /usr/local/bin/qh-api
+ENTRYPOINT ["qh-api"]
+
+# The web app: static files only, no data and no secrets.
+FROM debian:trixie-slim AS web
+COPY --from=build /src/target/release/qh-ui /usr/local/bin/qh-ui
+COPY --from=frontend /ui/dist /srv
+USER 65534:65534
+ENTRYPOINT ["qh-ui"]
+
+FROM debian:trixie-slim AS dns
+COPY --from=build /src/target/release/qh-dns /usr/local/bin/qh-dns
+ENTRYPOINT ["qh-dns"]
+
+FROM debian:trixie-slim AS samba-pkgs
+# Slim images drop /usr/share/doc, which is where Samba ships its LDAP schema.
+RUN rm -f /etc/dpkg/dpkg.cfg.d/docker \
+ && apt-get update \
+ && DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends samba samba-common-bin libnss-ldapd nslcd acl \
+ && rm -rf /var/lib/apt/lists/*
+
+FROM samba-pkgs AS samba
+COPY --from=build /src/target/release/libqh_quota.so /usr/local/lib/libqh_quota.so
+# smbd reads the drive size correctly from a script, not from the binary run directly.
+RUN printf '#!/bin/sh\nexec /usr/local/bin/qh-init dfree "$@"\n' > /usr/local/bin/qh-dfree && chmod 755 /usr/local/bin/qh-dfree
+COPY --from=build /src/target/release/qh-init /usr/local/bin/qh-init
+ENTRYPOINT ["qh-init", "samba"]
+
+FROM debian:trixie-slim AS ldap
+RUN apt-get update \
+ && DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends slapd \
+ && rm -rf /var/lib/apt/lists/* /var/lib/ldap/*
+COPY --from=samba-pkgs /usr/share/doc/samba/examples/LDAP/samba.schema /etc/ldap/qh/samba.schema
+COPY --from=build /src/target/release/qh-init /usr/local/bin/qh-init
+ENTRYPOINT ["qh-init", "ldap"]

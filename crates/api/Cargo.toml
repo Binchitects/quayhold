@@ -1,0 +1,27 @@
+[package]
+name = "qh-api"
+version = "0.1.0"
+edition = "2021"
+
+[dependencies]
+anyhow = "1"
+axum = "0.8"
+base64 = "0.22"
+cap-std = "3"
+chrono = "0.4"
+ldap3 = { version = "0.11", default-features = false }
+libc = "0.2"
+md4 = "0.10"
+hmac = "0.12"
+sha2 = "0.10"
+reqwest = { version = "0.12", default-features = false, features = ["json", "stream"] }
+percent-encoding = "2"
+qrcode = { version = "0.14", default-features = false, features = ["svg"] }
+http-body-util = "0.1"
+rand = "0.8"
+rustix = { version = "1", features = ["fs"] }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+sha1 = "0.10"
+tokio = { version = "1", features = ["rt-multi-thread", "macros", "net", "fs", "io-util", "time", "signal", "sync", "process"] }
+tokio-util = { version = "0.7", features = ["io"] }

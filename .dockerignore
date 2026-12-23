@@ -1,0 +1,8 @@
+target
+.env
+certs
+bin
+dist
+frontend/node_modules
+frontend/dist
+.git

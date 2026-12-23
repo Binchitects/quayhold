@@ -1,0 +1,366 @@
+# Quayhold
+
+> **Status: in development.** There is no release yet; 0.1.0 will be the first.
+
+A self-hosted, air-gapped file server: directory (LDAP), SMB3 shares, web file access,
+admin panel and DNS, in Docker. The back end is Rust and the web app is React and TypeScript.
+OpenLDAP, Samba and Traefik are upstream software.
+
+## Services
+
+| Service | What it is | Reached through |
+|---|---|---|
+| web | The web app: static files, no data and no secrets (React, served by Rust) | Traefik, HTTPS |
+| api | JSON API behind the web app (Rust) | Traefik, HTTPS, under `/api/` |
+| ldap | OpenLDAP with the Samba schema | Traefik, LDAPS 636 |
+| dns | Authoritative DNS, optional forwarder (Rust) | port 53, and DNS-over-TLS 853 through Traefik |
+| samba | SMB3 only, encryption required | port 445, direct |
+| store | Object store (Garage) holding previous versions and backups | internal network only |
+| traefik | TLS termination, HTTP to HTTPS redirect | 80, 443, 636, 853 |
+
+TLS ends at Traefik. Traffic between containers is unencrypted on an internal Docker
+network that has no route out.
+
+## Build the installer
+
+On a machine with internet access, in this directory:
+
+```bash
+docker build --target qhctl --output bin .
+```
+
+```bash
+./bin/qhctl bundle
+```
+
+This writes **one file**, `dist/quayhold-installer-<version>` (about 160 MB), holding the
+images, configuration and the installer itself. Its checksum is in `dist/SHA256SUMS`.
+The version comes from the `qh-ctl` crate (override with `VERSION=...`).
+
+## Install on the offline host
+
+The host needs Docker Engine with the Compose plugin, and systemd for the boot service.
+Docker itself is not included. Copy the installer file over and, as root:
+
+```bash
+sudo ./quayhold-installer-0.1.0 install --lan-ip 192.168.1.10
+```
+
+`--lan-ip` is optional (it is detected). This unpacks and checks the payload, loads the
+images, creates `/opt/quayhold` with `.env` (random passwords) and `certs/` (a private CA and
+a server certificate), installs the `qhctl` command and a boot service, and starts
+everything. It refuses to run over an existing installation.
+
+Useful options: `--prefix DIR` (instead of `/opt/quayhold`), `--domain`, `--bind-ip`,
+`--http-port`, `--https-port`, `--ldaps-port`, `--dot-port`, `--smb-port`, `--dns-port`
+(ports 80, 443 and 53 are checked first), `--no-service`, `--no-start`, `--yes`.
+Running the installer file with no command installs, or upgrades if an older version is present.
+
+What lives where:
+
+| Path | Content |
+|---|---|
+| `/opt/quayhold/.env`, `certs/` | Settings, passwords, the CA and server certificate. Never replaced by an upgrade. |
+| `/opt/quayhold/payload/` | The installed version's images and files, used by `repair` with no installer file. |
+| `/opt/quayhold/backups/` | Settings saved before each upgrade (last five). |
+| `/usr/local/bin/qhctl` | The management command. |
+| `qhctl.service` | Starts the stack at boot, stops it at shutdown. |
+| `/opt/quayhold/backup/` | Mirrored backups, unless `BACKUP_DIR` points elsewhere. |
+| Docker volumes `quayhold_*` | Directory, files, DNS records, versions and backups. |
+
+## Manage it with qhctl
+
+```bash
+qhctl status                 # services, ports, certificate expiry, service state
+qhctl start | stop | restart # whole stack; stop never deletes data
+qhctl logs api -f            # service logs
+qhctl config                 # settings (passwords hidden)
+qhctl config set HTTPS_PORT=8443 DNS_FORWARDER=10.0.0.2   # validates, applies, restarts
+```
+
+`status` exits non-zero when anything is wrong, so it works in a monitoring script.
+`config set` accepts the ports, `BIND_IP`, `LAN_IP` (also issues a new certificate),
+`DNS_FORWARDER`, `NETBIOS_NAME`, `WORKGROUP` and `BACKUP_DIR` (an existing folder, full path). `DOMAIN` cannot be changed after installation.
+
+## Upgrade
+
+Copy a newer installer file over and run it:
+
+```bash
+sudo ./quayhold-installer-0.1.0 upgrade
+```
+
+Settings, passwords, certificates, the CA and all data are kept. The settings are saved to
+`backups/` first. If the new version does not start, the previous version and settings are
+restored automatically. A downgrade needs `--force`.
+
+## Repair
+
+```bash
+sudo qhctl repair --check     # report only
+sudo qhctl repair             # fix what is wrong
+```
+
+It checks the settings, file permissions, configuration files against the installed
+version, certificates, images, the `qhctl` program, the boot service and the containers.
+It restores missing or modified files (a modified file is kept as `<file>.modified`),
+re-issues a missing or mismatched server certificate from the CA, reloads missing images
+from `/opt/quayhold/payload`, and starts stopped services. If `.env` or the CA is missing it
+stops and tells you: those hold the secrets for existing data and are never regenerated;
+restore them from your backup. To repair a damaged `payload/` as well, run the installer file
+of the same version: `sudo ./quayhold-installer-0.1.0 repair`.
+
+## Uninstall
+
+```bash
+sudo qhctl uninstall            # removes service and containers; settings and data stay
+sudo qhctl uninstall --purge --yes   # also deletes all data
+```
+
+`--purge` removes versions and backups too. Mirrored backups in the default folder are moved
+next to the installation folder instead of being deleted.
+
+## Renew the server certificate
+
+The server certificate is valid for 825 days (`qhctl status` shows the date).
+
+```bash
+sudo qhctl renew
+```
+
+`renew` signs a new certificate with the existing CA and restarts Traefik, so clients need no
+changes. It takes the names from `DOMAIN` and `LAN_IP` in `.env`. The old pair is kept as
+`certs/server.*.old`. The CA lasts ten years, and `renew` never issues past its expiry. To
+replace the CA, move `certs/` aside, reinstall, and install the new `ca.crt` on every client.
+
+## First use
+
+1. Install `certs/ca.crt` as a trusted certificate authority on each client.
+2. Point clients' DNS at the server.
+3. Open `https://quayhold.home.arpa` (or `https://<server address>`) and sign in as `admin` with `ADMIN_PASSWORD` from `/opt/quayhold/.env`.
+   Change the password under the key button next to your name.
+4. Create units, groups and users under **Users and groups**.
+
+## SMB paths
+
+| Path | Content |
+|---|---|
+| `\\<server>\home` | Your personal folder |
+| `\\<server>\groups\<group>` | Group folders |
+| `\\<server>\users\<owner>\<folder>` | Folders others shared with you |
+
+Linux:
+
+```bash
+smbclient //192.168.1.10/home -U alice -m SMB3 --client-protection=encrypt
+```
+
+## The web app
+
+| Page | What it is for (and the Windows tool it resembles) |
+|---|---|
+| My files, Shared with me, Group folders | Everyday files, like File Explorer: right-click for Properties and Permissions |
+| All files | Administrators: every folder and file on the server |
+| Overview | Services, storage, accounts needing attention |
+| Performance | Like *Performance Monitor*: processor, memory, disk, network, DNS, most used files |
+| Storage limits | Like the disk *Quota* tab: limits per folder, sharing limits |
+| Users and groups | Like *Active Directory Users and Computers* |
+| Shared folders | Like *Computer Management ▸ Shares* |
+| Security policy | Like *Local Security Policy*: password, lockout, file server, audit |
+| Event viewer | Web, administration and network drive events, with CSV export |
+| Sessions | Web sessions, network drive sessions and open files, with disconnect |
+| DNS manager | Records in the local zone |
+
+## Permissions
+
+Right-click a folder and choose **Permissions**. There are four levels:
+
+| Level | Meaning |
+|---|---|
+| Full control | Modify, plus change who has access to this folder and everything in it |
+| Modify | Read, create, change and delete |
+| Read | Open and copy |
+| No access | Overrides what would be inherited from a folder above |
+
+- Rules are inherited by everything inside a folder. The rule closest to a folder wins, per
+  user or group.
+- **No access** on a *user* blocks that user. On a *group* it only takes away what that group
+  gives: a member who also has access through their own entry or another group keeps it.
+- **Effective access** shows what a given user can actually do, as the file system sees it.
+- Built in and not editable: the owner of a personal folder, the members of a group folder,
+  and system administrators.
+- Permissions are set on folders, not on single files.
+
+The rules are applied to the disk as POSIX ACLs, which the kernel enforces for network drives
+and the web alike. SMB clients cannot rewrite them (`nt acl support = no`), so there is one
+way to change access: the web app.
+
+- **Drift is repaired.** Permissions are rebuilt after folders are renamed or moved over SMB,
+  on a timer (Security policy ▸ File Server) and on demand (Shared folders ▸ *Check
+  permissions now*). Corrections are written to the audit log.
+- **Revocations are immediate.** Taking access away, disabling or expiring an account,
+  changing a group membership or resetting a password ends the person's open network sessions.
+- Deleting a user or group moves its folder to `archive/` in the data volume.
+- A damaged rule file is refused with an error; it is never treated as empty.
+
+### What a system administrator can see
+
+Members of the `admins` group can open, download, change and delete **every** file in the web
+app, including personal folders, and see and change every permission. Opening someone else's
+personal folder this way is recorded in the audit log.
+
+Over SMB, administrators have the same access only if **Security policy ▸ File Server ▸
+Administrative share** is turned on. It adds the hidden drive `\\<server>\files$`. It is off by default.
+
+### Network shares
+
+Any folder can be shared: right-click it in the file list and choose **Share on the network**,
+or create a new empty one under **Shared folders**. It appears as `\\<server>\<name>`.
+Sharing does not change who has access; permissions do. Per share: description, hidden from
+browsing, read-only for everyone, allowed computers, user limit, on/off.
+
+## Accounts and directory
+
+Everything is on OpenLDAP + Samba (ldapsam). This gives Active Directory-style
+*administration*, not an Active Directory domain: there is no Kerberos, domain join, Group
+Policy or nested groups.
+
+- **Users**: General, Account, Organization, Member Of, Object and Attributes tabs; reset
+  password, disable, unlock, move between units, CSV import and export.
+- **Account options**: must change password at next sign-in, user cannot change password,
+  password never expires, account expiry date. Enforced on the web, SMB and LDAPS.
+- **Password policy**: length, complexity, maximum and minimum age, history.
+- **Account lockout policy**: threshold, duration and counter reset time.
+- **Groups** and **units** carry descriptions. The attribute view hides password hashes, and a
+  unit or the whole directory can be exported as LDIF.
+
+## Storage and sharing limits
+
+Under **Storage limits** set a default size limit and warning level for every personal folder
+and every group folder, or a limit on any single folder (including server shares). A limit
+counts every file in the folder, whoever put it there. With no limit set, nothing changes.
+
+- A file that would not fit is refused: on the web with a message, on a network drive with
+  "not enough space on the disk". Deleting always works. A network drive shows the limit as
+  its size.
+- Folders are measured every few seconds. Files written at the same moment through separate
+  connections can pass a limit slightly; nothing more is accepted once the folder has been
+  measured. On very large folders measuring takes longer, so the margin grows.
+- Turn off *Refuse files that would exceed a limit* to only report them.
+- Reaching a warning level or a limit is recorded in the event viewer.
+- **Sharing:** you can turn off sharing by users, or cap how many items each user may
+  have shared. Administrators are not limited.
+
+## Sharing files and folders
+
+Right-click a file or folder and choose **Share**.
+
+- **People and groups:** give a person or a group read or change access, optionally for a
+  number of days. *Everyone with an account* is one of the groups. The same access applies on
+  the web and on network drives. Programs that save by replacing a file need access to the
+  folder, not only to the file.
+- **Link:** anyone who has the address can download the file, or browse and download the
+  folder, without signing in. Links are read-only, have no password, and work only for people
+  who can reach the server. A link stops working when it expires, is deleted, or when the
+  person who made it can no longer share the item. Treat the address like a key; it also
+  appears in the web server's access log.
+
+Administrators can turn links off or limit how long they last (**Storage limits**), and see
+and delete every link (**Shared folders ▸ Links**).
+
+## Performance
+
+The **Performance** page shows processor, memory, disk throughput, operations, busy time and
+space, network traffic of the network drives, web and DNS services, DNS top names and
+clients, and the most used files. Points are kept every 10 seconds for an hour and as
+5-minute averages for 30 days.
+
+Processor, memory and disk figures describe the whole machine, including other software
+running on it. Network figures are for this stack's own services.
+
+## Audit and monitoring
+
+The **Event viewer** merges web and administration events (sign-ins with client address,
+failures, every account, group, unit, share, permission, policy and file change, and
+administrators opening personal folders) with network drive activity (connect, create,
+rename, delete, failures; *detailed* adds permission and size changes). Filter by log, user,
+event, text, level and date; export CSV.
+
+## LDAP for other applications
+
+`ldaps://<server>:636`, base `dc=qc,dc=home`. Users are under `ou=people`, groups are
+`posixGroup` entries under `ou=groups`. Any user can read the directory except password
+hashes.
+
+## Previous versions
+
+A few seconds after a file settles, a copy of it goes into the object store, whether it was
+changed on a network drive or in the web app. In the web app, **Previous versions** on a file
+lists them, to download or restore; **Deleted files** on a folder brings back what was removed.
+
+- Reading versions needs read access to the file. Restoring needs write access. Deleted files
+  are shown to the folder's owner, people with Full control, and administrators.
+- A new file that takes the name of a deleted one does not show the old file's versions to
+  people who do not manage the folder. Links never give access to versions.
+- A change that is overwritten within a few seconds, or within the *minutes between versions*
+  setting, is not kept, except when the web app does the overwriting.
+- Defaults: 20 versions per file, 90 days, deleted files 30 days, files up to 200 MB, and
+  nothing new while less than 10% of the disk is free. Change them under
+  **Versions and backup**.
+- Identical content is stored once. After an upgrade or installation every existing file gets a
+  first version, so plan for **up to as much disk again as the files take**.
+
+## Backup
+
+**Versions and backup** makes a backup daily (seven are kept) or on demand: all files, the
+accounts with their password hashes, groups, permissions, settings and DNS records. Version
+history is not included. Restore a single folder, or everything.
+
+Backups in the object store are on the same disk as the files. To survive a disk failure, put
+a copy on another disk and switch on *Also copy each backup to the backup folder*:
+
+```bash
+sudo qhctl config set BACKUP_DIR=/mnt/backup-disk/quayhold
+```
+
+That folder holds every file and the password hashes, unencrypted: protect it accordingly.
+
+**Restoring onto a new machine:** install with the same `--domain`, set `BACKUP_DIR` to the
+folder, sign in with the new administrator password, open **Versions and backup**, and choose
+*Restore everything*. Afterwards all passwords, the administrator's too, are those of the day of
+the backup. Certificates are new, so clients must trust the new `ca.crt` (or copy the old
+`certs/` over and run `qhctl renew`). Restoring replaces accounts and settings; files added
+since the backup are left in place.
+
+## Developing and testing
+
+`frontend/` is the web app (`npm run dev`, or `npm run mock` for sample data with no server).
+`crates/api` is the API, `crates/ui` the static server.
+
+`tests/run.sh` installs the newest installer in `dist/` into a throwaway stack on high ports
+and runs the end-to-end tests. `tests/upgrade.sh <old installer>` checks an upgrade from an older version keeps data.
+
+## Limits
+
+- The object store is a single copy on one machine. It is not high availability.
+- Version history follows the file name. Editors that save through a temporary file keep it.
+- A backup reads files one by one while they are in use; it is not a snapshot of one instant.
+- After files are deleted, a network drive can take a few seconds to show the freed space.
+- Storage limits are enforced by the application, not by the file system, so treat them as
+  close rather than exact. Moving files that are already on the server into a limited folder is
+  not checked. Only drives whose own folder has a limit (the personal drive, or a share of a
+  limited folder) show the limit as their size.
+- Password history and minimum age apply to changes users make themselves on the web.
+- Downgrading to 1.2 is not supported for permissions: 1.2 has no *No access* level and would read such a rule as read access.
+- To remove the end date from a permission, remove the entry and add it again.
+- The API and Samba containers run as root, which they need to switch users. The web container runs unprivileged and holds no data.
+- The API holds the LDAP administrator password.
+- Web sessions are kept in memory: restarting `api` signs everyone out.
+- SMB read access is not audited (opens are, individual reads are not).
+- A password lifetime counts from each account's last password change, so turning it on can expire old passwords at once.
+- The DNS server answers from its record list only. It has no zone transfers or DNSSEC.
+
+## License
+
+Quayhold is released under the [MIT License](LICENSE). The software it runs alongside, including
+Samba, OpenLDAP, Traefik and Garage, keeps its own licences.

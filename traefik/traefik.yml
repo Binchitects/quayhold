@@ -1,0 +1,27 @@
+global:
+  checkNewVersion: false
+  sendAnonymousUsage: false
+log:
+  level: INFO
+accessLog: {}
+entryPoints:
+  http:
+    address: ":80"
+  https:
+    address: ":443"
+    transport:
+      respondingTimeouts:
+        readTimeout: 0s   # large uploads
+  ldaps:
+    address: ":636"
+  dot:
+    address: ":853"
+  # Traffic counters for the dashboard; reachable only inside the stack.
+  metrics:
+    address: ":8082"
+metrics:
+  prometheus:
+    entryPoint: metrics
+providers:
+  file:
+    filename: /etc/traefik/dynamic.yml

@@ -1,0 +1,63 @@
+http:
+  routers:
+    api:
+      entryPoints: [https]
+      rule: PathPrefix(`/api/`)
+      service: api
+      tls: {}
+    web:
+      entryPoints: [https]
+      rule: PathPrefix(`/`)
+      service: web
+      tls: {}
+    redirect:
+      entryPoints: [http]
+      rule: PathPrefix(`/`)
+      middlewares: [to-https]
+      service: web
+  middlewares:
+    to-https:
+      redirectScheme:
+        scheme: https
+        port: '{{ env "HTTPS_PORT" }}'
+  services:
+    api:
+      loadBalancer:
+        servers:
+          - url: http://api:8080
+    web:
+      loadBalancer:
+        servers:
+          - url: http://web:8080
+tcp:
+  routers:
+    ldaps:
+      entryPoints: [ldaps]
+      rule: HostSNI(`*`)
+      service: ldap
+      tls: {}
+    dot:
+      entryPoints: [dot]
+      rule: HostSNI(`*`)
+      service: dns
+      tls:
+        options: dot
+  services:
+    ldap:
+      loadBalancer:
+        servers:
+          - address: ldap:389
+    dns:
+      loadBalancer:
+        servers:
+          - address: dns:53
+tls:
+  options:
+    # DNS-over-TLS clients offer the "dot" ALPN protocol, which the default set rejects.
+    dot:
+      alpnProtocols: [dot]
+  stores:
+    default:
+      defaultCertificate:
+        certFile: /certs/server.crt
+        keyFile: /certs/server.key

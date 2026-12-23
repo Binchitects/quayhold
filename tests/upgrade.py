@@ -1,0 +1,65 @@
+"""`seed` fills a stack through its API; `verify` checks the same data after the upgrade."""
+import sys, time
+from common import *
+
+PW = {"alice": "Zq7-alice-pass-1", "bob": "Zq7-bob-pass-1"}
+
+
+def modern():
+    for _ in range(90):
+        try:
+            status = Web().raw("GET", "/api/healthz")[0]
+        except OSError:
+            status = 0
+        if status in (200, 404):
+            return status == 200
+        time.sleep(2)
+
+
+if sys.argv[1] == "seed":
+    check("before: the server is up", modern())
+    admin = admin_session()
+    admin.ok("PUT", "/admin/versions", {**admin.get("/admin/versions")[1]["config"], "minFreePercent": 1})
+    for u in PW:
+        check(f"before: create {u}", add_user(admin, u, PW[u])[0] == 201)
+    check("before: group", admin.ok("POST", "/admin/groups", {"name": "devs", "folder": True}) and admin.ok("PUT", "/admin/groups/devs/members", {"add": ["bob"]}))
+    s, b = admin.api("POST", "/admin/shares", {"name": "projects", "comment": "Team projects"})
+    check("before: named share", 200 <= s < 300, b)
+    check("before: share grant", admin.share("shares/projects", "g:devs", "modify")[0] == 204)
+    time.sleep(6)
+    ok, out = smb_ok("home", "alice", PW["alice"], "mkdir proj; put /files/a.txt proj/doc.txt")
+    check("before: alice writes over SMB", ok, out)
+    alice = Web()
+    check("before: alice signs in", alice.login("alice", PW["alice"]))
+    check("before: alice shares proj with bob", alice.share("homes/alice/proj", "u:bob", "read")[0] == 204)
+    ok, out = smb_ok("projects", "bob", PW["bob"], "put /files/a.txt plan.txt")
+    check("before: bob writes the named share", ok, out)
+else:
+    admin = admin_session()
+    check("after: admin signs in with the same password", True)
+    s, page, _ = Web().raw("GET", "/")
+    check("after: the new web app is served without a manual restart", s == 200 and '<div id="root">' in page, page[:200])
+    d = admin.get("/admin/directory")[1]
+    check("after: users and group kept", {"alice", "bob"} <= {u["uid"] for u in d["users"]} and any(g["name"] == "devs" and "bob" in g["members"] for g in d["groups"]), d)
+    shares = admin.get("/admin/shares")[1]
+    check("after: named share kept", any(x["name"] == "projects" and x["path"] == "shares/projects" for x in shares["shares"]), shares["shares"])
+    check("after: permissions kept", {("homes/alice/proj", "bob", "read"), ("shares/projects", "devs", "modify")} <= {(r["path"], r["name"], r["level"]) for r in shares["rules"]}, shares["rules"])
+    time.sleep(5)
+    alice, bob = Web(), Web()
+    check("after: users sign in", alice.login("alice", PW["alice"]) and bob.login("bob", PW["bob"]))
+    check("after: files kept", bob.download("homes/alice/proj/doc.txt") == (200, "alice data\n") and bob.download("shares/projects/plan.txt")[0] == 200)
+    ok, out = smb_ok("users", "bob", PW["bob"], "cd alice/proj; get doc.txt /files/u.txt")
+    check("after: SMB still follows the permissions", ok, out)
+    ok, out = smb_ok("users", "bob", PW["bob"], "cd alice/proj; put /files/a.txt no.txt")
+    check("after: read access is still read-only", not ok, out)
+    s, events = admin.get("/admin/events", action="user-create")
+    check("after: audit history kept", events["total"] >= 2, events)
+    st = admin.get("/admin/storage")[1]
+    check("after: no limits until an administrator sets them", st["enforce"] and st["usersMayShare"] and all(f["limit"] == 0 for f in st["folders"]) and st["folders"], st)
+    check("after: performance data is collected", eventually(lambda: admin.get("/admin/metrics")[1]["series"], 60))
+    check("after: the object store is set up", eventually(lambda: admin.get("/admin/versions")[1]["store"]["status"] == "healthy", 90), admin.get("/admin/versions"))
+    check("after: existing files get a first version", eventually(lambda: alice.get("/versions", path="homes/alice/proj/doc.txt")[1]["versions"], 90), alice.get("/versions", path="homes/alice/proj/doc.txt"))
+    check("after: start a backup", admin.api("POST", "/admin/backups")[0] in (202, 409))
+    done = eventually(lambda: (lambda b: b if not b["job"]["running"] and b["backups"] else None)(admin.get("/admin/backups")[1]), 120)
+    check("after: the backup holds the existing data", bool(done) and done["backups"][0]["files"] >= 2 and done["backups"][0]["errors"] == 0, admin.get("/admin/backups"))
+finish()

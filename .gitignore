@@ -1,0 +1,17 @@
+# build output
+target/
+bin/
+dist/
+node_modules/
+frontend/dist/
+__pycache__/
+
+# secrets and local data
+.env
+.env.*
+certs/
+backup/
+
+# editors and tools
+*.swp
+.claude/

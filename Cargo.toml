@@ -1,0 +1,7 @@
+[workspace]
+resolver = "2"
+members = ["crates/api", "crates/ui", "crates/quota", "crates/dns", "crates/init", "crates/ctl"]
+
+[profile.release]
+strip = true
+lto = "thin"
