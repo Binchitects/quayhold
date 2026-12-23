@@ -2,6 +2,13 @@
 
 This project follows [Semantic Versioning](https://semver.org/).
 
+## [0.1.1] - 2026-12-24
+
+### Fixed
+
+- The published installer was about three times larger than needed; the images inside it are now
+  compressed.
+
 ## [0.1.0] - 2026-12-23
 
 First release.

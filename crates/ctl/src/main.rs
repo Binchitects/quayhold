@@ -74,6 +74,11 @@ fn bundle() -> Result<()> {
     let mut args = vec!["save", "-o", "dist/stage/images.tar"];
     args.extend(refs.iter().map(String::as_str));
     env::docker_ok(&args)?;
+    // Some Docker installations save layers uncompressed. The name stays `images.tar`;
+    // `docker load` detects the compression.
+    let gzip = Command::new("gzip").args(["-n", "dist/stage/images.tar"]).status().context("run gzip")?;
+    ensure!(gzip.success(), "compressing the images failed");
+    std::fs::rename(stage.join("images.tar.gz"), stage.join("images.tar"))?;
     for f in payload::FILES {
         std::fs::copy(f, stage.join(f)).with_context(|| format!("copy {f}"))?;
     }
