@@ -19,17 +19,31 @@ COPY --from=build /src/target/x86_64-unknown-linux-gnu/release/qhctl /qhctl
 FROM debian:trixie-slim AS api
 RUN apt-get update && apt-get install -y --no-install-recommends acl && rm -rf /var/lib/apt/lists/*
 COPY --from=build /src/target/release/qh-api /usr/local/bin/qh-api
+COPY LICENSE THIRD-PARTY.md /usr/share/doc/quayhold/
+LABEL org.opencontainers.image.source="https://github.com/Binchitects/quayhold" \
+      org.opencontainers.image.licenses="MIT" \
+      org.opencontainers.image.description="Quayhold API"
 ENTRYPOINT ["qh-api"]
 
 # The web app: static files only, no data and no secrets.
 FROM debian:trixie-slim AS web
 COPY --from=build /src/target/release/qh-ui /usr/local/bin/qh-ui
 COPY --from=frontend /ui/dist /srv
+COPY LICENSE THIRD-PARTY.md /usr/share/doc/quayhold/
+COPY --from=frontend /ui/node_modules/@fontsource-variable/inter/LICENSE /usr/share/doc/quayhold/fonts/inter.txt
+COPY --from=frontend /ui/node_modules/@fontsource-variable/fraunces/LICENSE /usr/share/doc/quayhold/fonts/fraunces.txt
+LABEL org.opencontainers.image.source="https://github.com/Binchitects/quayhold" \
+      org.opencontainers.image.licenses="MIT AND OFL-1.1 AND ISC" \
+      org.opencontainers.image.description="Quayhold web app"
 USER 65534:65534
 ENTRYPOINT ["qh-ui"]
 
 FROM debian:trixie-slim AS dns
 COPY --from=build /src/target/release/qh-dns /usr/local/bin/qh-dns
+COPY LICENSE THIRD-PARTY.md /usr/share/doc/quayhold/
+LABEL org.opencontainers.image.source="https://github.com/Binchitects/quayhold" \
+      org.opencontainers.image.licenses="MIT" \
+      org.opencontainers.image.description="Quayhold DNS server"
 ENTRYPOINT ["qh-dns"]
 
 FROM debian:trixie-slim AS samba-pkgs
@@ -44,6 +58,10 @@ COPY --from=build /src/target/release/libqh_quota.so /usr/local/lib/libqh_quota.
 # smbd reads the drive size correctly from a script, not from the binary run directly.
 RUN printf '#!/bin/sh\nexec /usr/local/bin/qh-init dfree "$@"\n' > /usr/local/bin/qh-dfree && chmod 755 /usr/local/bin/qh-dfree
 COPY --from=build /src/target/release/qh-init /usr/local/bin/qh-init
+COPY LICENSE THIRD-PARTY.md /usr/share/doc/quayhold/
+LABEL org.opencontainers.image.source="https://github.com/Binchitects/quayhold" \
+      org.opencontainers.image.licenses="MIT AND GPL-3.0-or-later" \
+      org.opencontainers.image.description="Quayhold file server (Samba)"
 ENTRYPOINT ["qh-init", "samba"]
 
 FROM debian:trixie-slim AS ldap
@@ -52,4 +70,8 @@ RUN apt-get update \
  && rm -rf /var/lib/apt/lists/* /var/lib/ldap/*
 COPY --from=samba-pkgs /usr/share/doc/samba/examples/LDAP/samba.schema /etc/ldap/qh/samba.schema
 COPY --from=build /src/target/release/qh-init /usr/local/bin/qh-init
+COPY LICENSE THIRD-PARTY.md /usr/share/doc/quayhold/
+LABEL org.opencontainers.image.source="https://github.com/Binchitects/quayhold" \
+      org.opencontainers.image.licenses="MIT AND OLDAP-2.8 AND GPL-3.0-or-later" \
+      org.opencontainers.image.description="Quayhold directory (OpenLDAP)"
 ENTRYPOINT ["qh-init", "ldap"]

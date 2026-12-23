@@ -170,8 +170,9 @@ function BackupsPage({ data, reload }: { data: BackupStatus; reload: () => void 
           <Num label="Backups to keep" value={f.form.keep} min={1} max={365} onChange={keep => f.set({ keep })} />
         </div>
         <CheckBox label="Also copy each backup to the backup folder on this server" disabled={!data.mirrorAvailable}
-          hint="Set the folder with: qhctl config set BACKUP_DIR=/path/on/another/disk. Its contents include password hashes, so keep it private."
+          hint="Set the folder with: qhctl config set BACKUP_DIR=/path/on/another/disk. The copies are encrypted; restoring them on another machine needs the key shown by: qhctl backup-key."
           checked={f.form.mirror} onChange={mirror => f.set({ mirror })} />
+        {data.mirrorLocked > 0 && <div className="alert"><AlertTriangle size={17} />The backup folder holds {data.mirrorLocked} backup{data.mirrorLocked === 1 ? '' : 's'} made with another recovery key. Set that key with: qhctl config set BACKUP_KEY=…</div>}
         {data.mirrorSameDisk && <div className="alert"><AlertTriangle size={17} />The backup folder is on the same disk as the files, so it would not survive the disk failing.</div>}
         <Save changed={f.changed} onDiscard={f.reset} onApply={() => run(() => api('PUT', '/admin/backups', f.form), 'Backup settings saved').then(ok => { if (ok) { f.saved(); reload(); } })} />
       </section>

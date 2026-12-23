@@ -11,6 +11,7 @@ mod links;
 mod maintenance;
 mod metrics;
 mod quota;
+mod seal;
 mod settings;
 mod shares;
 mod store;
@@ -49,6 +50,8 @@ pub struct App {
     pub store: store::Store,
     pub versions: versions::Versions,
     pub twofactor: twofactor::TwoFactor,
+    pub sealer: seal::Sealer,
+    pub link_gate: links::Gate,
     pub backups: backup::Backups,
     pub last_reconcile: std::sync::Mutex<Option<shares::Report>>,
     /// Set once the directory is reachable and the first administrator exists.
@@ -143,6 +146,7 @@ fn routes() -> Router<Shared> {
         .route("/links/{id}", axum::routing::delete(crate::links::delete))
         .route("/admin/links", get(crate::links::all))
         .route("/public/{token}", get(crate::links::open_public))
+        .route("/public/{token}/unlock", post(crate::links::unlock))
         .route("/public/{token}/download", get(crate::links::download_public))
         .route("/admin/metrics", get(admin::metrics))
         .route("/admin/storage", get(admin::storage).put(admin::set_storage))
@@ -213,6 +217,8 @@ async fn main() -> Result<()> {
         store: store::Store::from_env()?,
         versions: Default::default(),
         twofactor: Default::default(),
+        sealer: seal::Sealer::new(&env("BACKUP_KEY")?)?,
+        link_gate: Default::default(),
         backups: Default::default(),
         last_reconcile: Default::default(),
         ready: Default::default(),

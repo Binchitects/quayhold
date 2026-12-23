@@ -226,7 +226,7 @@ pub async fn backups(State(app): State<Shared>, auth: Auth) -> Res<Json<Value>> 
     };
     Ok(Json(json!({
         "config": config, "job": job, "backups": list, "error": error,
-        "mirrorAvailable": backup::mirror_dir().is_some(), "mirrorSameDisk": backup::mirror_on_data_disk(&app),
+        "mirrorAvailable": backup::mirror_dir().is_some(), "mirrorSameDisk": backup::mirror_on_data_disk(&app), "mirrorLocked": backup::mirror_locked(&app),
     })))
 }
 

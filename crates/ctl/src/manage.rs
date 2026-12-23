@@ -148,10 +148,11 @@ fn validate(key: &str, value: &str) -> Result<()> {
             !value.is_empty() && value.len() <= 15 && value.chars().all(|c| c.is_ascii_alphanumeric() || c == '-'),
             "{key} must be 1-15 letters, digits or hyphens"
         ),
+        "BACKUP_KEY" => ensure!(value.len() == 64 && value.bytes().all(|b| b.is_ascii_hexdigit()), "BACKUP_KEY is the 64 hexadecimal digits shown by `qhctl backup-key`"),
         "BACKUP_DIR" => ensure!(value.is_empty() || (value.starts_with('/') && !value.contains(':') && std::path::Path::new(value).is_dir()), "BACKUP_DIR must be an existing folder given as a full path, or empty for the default"),
         "DOMAIN" | "LDAP_BASE_DN" => bail!("{key} cannot be changed after installation: the directory is built on it. Reinstall to use another domain."),
         "ADMIN_USER" | "ADMIN_PASSWORD" | "LDAP_ADMIN_PASSWORD" | "VERSION" | "COMPOSE_PROJECT_NAME" => bail!("{key} cannot be changed with `config set`"),
-        _ => bail!("unknown setting {key}. Settings: HTTP_PORT HTTPS_PORT LDAPS_PORT DOT_PORT SMB_PORT DNS_PORT BIND_IP LAN_IP DNS_FORWARDER NETBIOS_NAME WORKGROUP BACKUP_DIR"),
+        _ => bail!("unknown setting {key}. Settings: HTTP_PORT HTTPS_PORT LDAPS_PORT DOT_PORT SMB_PORT DNS_PORT BIND_IP LAN_IP DNS_FORWARDER NETBIOS_NAME WORKGROUP BACKUP_DIR BACKUP_KEY"),
     }
     Ok(())
 }

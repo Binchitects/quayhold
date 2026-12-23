@@ -1,0 +1,94 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+    tags: ["v*"]
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    name: Build and test
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Unit tests
+        run: |
+          docker run --rm -v "$PWD":/src -w /src -e CARGO_TARGET_DIR=/tmp/target \
+            rust:1.100.0-slim-trixie cargo test --locked --workspace
+
+      - name: Build the installer
+        run: |
+          docker build --target qhctl --output bin .
+          ./bin/qhctl bundle
+
+      - name: End-to-end tests
+        run: sh tests/run.sh basics features limits share protect twofactor
+
+      - uses: actions/upload-artifact@v7
+        with:
+          name: installer
+          path: |
+            dist/quayhold-installer-*
+            dist/SHA256SUMS
+          compression-level: 0
+          retention-days: 7
+          if-no-files-found: error
+
+  release:
+    name: Publish release
+    if: startsWith(github.ref, 'refs/tags/v')
+    needs: test
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    permissions:
+      contents: write
+      packages: write
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/download-artifact@v8
+        with:
+          name: installer
+          path: dist
+
+      # Loads exactly the images that passed the tests out of the installer.
+      - name: Unpack the tested images
+        run: |
+          version="${GITHUB_REF_NAME#v}"
+          (cd dist && sha256sum -c SHA256SUMS)
+          chmod +x "dist/quayhold-installer-$version"
+          "dist/quayhold-installer-$version" install --prefix /tmp/unpack --no-service --no-start --yes \
+            --lan-ip 127.0.0.1 --bind-ip 127.0.0.1 --http-port 18080 --https-port 18443 \
+            --ldaps-port 10636 --dot-port 10853 --smb-port 10445 --dns-port 15353
+          echo "VERSION=$version" >> "$GITHUB_ENV"
+
+      - uses: docker/login-action@v4
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Publish images
+        run: |
+          registry="ghcr.io/${GITHUB_REPOSITORY,,}"
+          for name in api web dns samba ldap; do
+            for tag in "$VERSION" latest; do
+              docker tag "quayhold/$name:$VERSION" "$registry/$name:$tag"
+              docker push "$registry/$name:$tag"
+            done
+          done
+
+      - name: Create the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          awk -v v="$VERSION" '$0 ~ "^## \\[" v "\\]" {on=1; next} on && /^## / {exit} on' CHANGELOG.md > notes.md
+          test -s notes.md
+          gh release create "$GITHUB_REF_NAME" --verify-tag --title "Quayhold $VERSION" --notes-file notes.md \
+            "dist/quayhold-installer-$VERSION" dist/SHA256SUMS

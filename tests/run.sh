@@ -18,6 +18,7 @@ remove() {
 status=0
 for suite in ${@:-basics features limits share protect twofactor}; do
     remove
+    sh "$HERE/networks.sh" qh-e2e 201
     "$INSTALLER" install --prefix "$STACK" --project qh-e2e --no-service --yes --lan-ip 127.0.0.1 --bind-ip 127.0.0.1 \
         --http-port 18080 --https-port 18443 --ldaps-port 10636 --dot-port 10853 --smb-port 10445 --dns-port 15353 >/dev/null
     echo "== $suite"

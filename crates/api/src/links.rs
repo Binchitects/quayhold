@@ -15,6 +15,8 @@ use percent_encoding::{utf8_percent_encode, NON_ALPHANUMERIC};
 use rand::RngCore;
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
+use std::collections::HashMap;
+use std::time::{Duration, Instant};
 
 #[derive(Clone, Serialize, Deserialize)]
 pub struct Link {
@@ -29,6 +31,87 @@ pub struct Link {
     pub expires: Option<i64>,
     #[serde(default)]
     pub downloads: u64,
+    /// Argon2 hash of the password that opens the link, if it has one.
+    #[serde(default)]
+    password: Option<String>,
+}
+
+/// Who has given a link's password, and how often it was got wrong.
+#[derive(Default)]
+pub struct Gate {
+    open: std::sync::Mutex<HashMap<String, (String, Instant)>>,
+    failures: std::sync::Mutex<HashMap<String, (u32, Instant)>>,
+}
+
+const PASS_COOKIE: &str = "__Secure-qhl";
+const PASS_LASTS: Duration = Duration::from_secs(3600);
+const GUESSES: u32 = 10;
+const GUESS_WINDOW: Duration = Duration::from_secs(900);
+
+fn hash_password(password: &str) -> Res<String> {
+    use argon2::password_hash::{rand_core::OsRng, PasswordHasher, SaltString};
+    let salt = SaltString::generate(&mut OsRng);
+    let hash = argon2::Argon2::default().hash_password(password.as_bytes(), &salt).map_err(|e| anyhow::anyhow!("hash a link password: {e}"))?;
+    Ok(hash.to_string())
+}
+
+fn password_matches(hash: &str, password: &str) -> bool {
+    use argon2::password_hash::{PasswordHash, PasswordVerifier};
+    PasswordHash::new(hash).is_ok_and(|h| argon2::Argon2::default().verify_password(password.as_bytes(), &h).is_ok())
+}
+
+/// Refuses a protected link to anyone who has not given its password.
+fn passed(app: &App, link: &Link, headers: &HeaderMap) -> Res<()> {
+    if link.password.is_none() {
+        return Ok(());
+    }
+    let open = app.link_gate.open.lock().unwrap_or_else(|e| e.into_inner());
+    let given = headers
+        .get_all(header::COOKIE)
+        .iter()
+        .filter_map(|v| v.to_str().ok())
+        .flat_map(|v| v.split(';'))
+        .filter_map(|c| c.trim().strip_prefix(PASS_COOKIE)?.strip_prefix('='))
+        .any(|v| open.get(v).is_some_and(|(id, at)| *id == link.id && at.elapsed() < PASS_LASTS));
+    if given {
+        Ok(())
+    } else {
+        Err(Error(StatusCode::UNAUTHORIZED, "This link needs a password.".into()))
+    }
+}
+
+#[derive(Deserialize)]
+pub struct Unlock {
+    password: String,
+}
+
+pub async fn unlock(State(app): State<Shared>, UrlPath(token): UrlPath<String>, headers: HeaderMap, Json(f): Json<Unlock>) -> Res<Response> {
+    let (link, _, _) = resolve(&app, &token).await?;
+    let Some(hash) = link.password.clone() else { return Ok(StatusCode::NO_CONTENT.into_response()) };
+    {
+        // Counted before the password is checked, so guesses made at once are counted too.
+        let mut failures = app.link_gate.failures.lock().unwrap_or_else(|e| e.into_inner());
+        failures.retain(|_, (_, at)| at.elapsed() < GUESS_WINDOW);
+        let entry = failures.entry(link.id.clone()).or_insert((0, Instant::now()));
+        if entry.0 >= GUESSES {
+            return Err(Error(StatusCode::TOO_MANY_REQUESTS, "Too many wrong passwords. Try again in a quarter of an hour.".into()));
+        }
+        *entry = (entry.0 + 1, Instant::now());
+    }
+    let password = f.password;
+    if !tokio::task::spawn_blocking(move || password_matches(&hash, &password)).await.map_err(anyhow::Error::from)? {
+        app.record("anonymous", &client_ip(&headers), "link-password-failed", &format!("{} (link {})", link.path, link.id), false);
+        return Err(Error(StatusCode::FORBIDDEN, "That password is not right.".into()));
+    }
+    app.link_gate.failures.lock().unwrap_or_else(|e| e.into_inner()).remove(&link.id);
+    let value = random(32);
+    {
+        let mut open = app.link_gate.open.lock().unwrap_or_else(|e| e.into_inner());
+        open.retain(|_, (_, at)| at.elapsed() < PASS_LASTS);
+        open.insert(value.clone(), (link.id.clone(), Instant::now()));
+    }
+    let cookie = format!("{PASS_COOKIE}={value}; Path=/api/public/{}; HttpOnly; Secure; SameSite=Strict", link.token);
+    Ok(([(header::SET_COOKIE, cookie)], StatusCode::NO_CONTENT).into_response())
 }
 
 impl Link {
@@ -84,7 +167,7 @@ fn allowed(app: &App, admin: bool, uid: &str, creds: &Creds, path: &str, rules: 
 }
 
 fn view(l: &Link, app: &App) -> Value {
-    json!({ "id": l.id, "path": l.path, "by": l.by, "created": l.created, "expires": l.expires, "downloads": l.downloads,
+    json!({ "id": l.id, "path": l.path, "by": l.by, "created": l.created, "expires": l.expires, "downloads": l.downloads, "protected": l.password.is_some(),
             "dir": app.data.join(&l.path).is_dir(), "url": format!("/s/{}", l.token) })
 }
 
@@ -114,6 +197,8 @@ pub async fn all(State(app): State<Shared>, auth: Auth) -> Res<Json<Value>> {
 pub struct New {
     path: String,
     days: Option<i64>,
+    #[serde(default)]
+    password: String,
 }
 
 pub async fn create(State(app): State<Shared>, auth: Auth, Json(f): Json<New>) -> Res<Json<Value>> {
@@ -143,10 +228,15 @@ pub async fn create(State(app): State<Shared>, auth: Auth, Json(f): Json<New>) -
     if !auth.admin {
         check_limit(&app, &auth.user.uid, &path, &rules)?;
     }
+    let password = match f.password.as_str() {
+        "" => None,
+        p if (6..=200).contains(&p.chars().count()) => Some(hash_password(p)?),
+        _ => return Err(Error::bad("A link password needs at least 6 characters.")),
+    };
     let now = chrono::Utc::now().timestamp();
     let link = Link {
         id: random(4), token: random(16), path: path.clone(), by: auth.user.uid.clone(), by_id: auth.user.uid_number,
-        created: now, expires: days.map(|d| now + d * 86400), downloads: 0,
+        created: now, expires: days.map(|d| now + d * 86400), downloads: 0, password,
     };
     let out = view(&link, &app);
     let id = link.id.clone();
@@ -282,8 +372,9 @@ fn name_of<'a>(shared: &'a str, sub: &'a str) -> &'a str {
     if sub.trim_matches('/').is_empty() { last(shared) } else { last(sub) }
 }
 
-pub async fn open_public(State(app): State<Shared>, UrlPath(token): UrlPath<String>, Query(q): Query<Of>) -> Res<Json<Value>> {
+pub async fn open_public(State(app): State<Shared>, UrlPath(token): UrlPath<String>, Query(q): Query<Of>, headers: HeaderMap) -> Res<Json<Value>> {
     let (link, creds, admin) = resolve(&app, &token).await?;
+    passed(&app, &link, &headers)?;
     let (data, shared, sub) = (app.data.clone(), link.path.clone(), q.path.clone());
     let found = read_as(creds, admin, move || open(&data, &shared, &sub)).await?;
     let (dir, size, entries) = match found {
@@ -295,6 +386,7 @@ pub async fn open_public(State(app): State<Shared>, UrlPath(token): UrlPath<Stri
 
 pub async fn download_public(State(app): State<Shared>, UrlPath(token): UrlPath<String>, Query(q): Query<Of>, headers: HeaderMap) -> Res<Response> {
     let (link, creds, admin) = resolve(&app, &token).await?;
+    passed(&app, &link, &headers)?;
     let (data, shared, sub) = (app.data.clone(), link.path.clone(), q.path.clone());
     let Found::File(file, len) = read_as(creds, admin, move || open(&data, &shared, &sub)).await? else {
         return Err(missing());

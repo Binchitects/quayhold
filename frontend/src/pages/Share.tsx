@@ -77,20 +77,21 @@ export const linkUrl = (l: LinkInfo) => location.origin + l.url;
 function LinkTab({ path, isDir }: { path: string; isDir: boolean }) {
   const { data, error, reload } = useLoad(() => api<Links>('GET', '/links', undefined, { path }), [path]);
   const [days, setDays] = useState('7');
+  const [password, setPassword] = useState('');
   const run = useAction();
   const toast = useToast();
   const copy = (l: LinkInfo) => navigator.clipboard.writeText(linkUrl(l)).then(() => toast('Link copied'), () => toast('Select the address and copy it.', true));
   if (!data) return <Loading error={error} />;
   if (!data.enabled) return <p className="muted">Your administrator has turned links off.</p>;
   const choices = [1, 7, 30, 90, 365].filter(d => !data.maxDays || d <= data.maxDays);
-  const create = () => run(() => api('POST', '/links', { path, days: days ? Number(days) : null }), 'Link created').then(ok => { if (ok) reload(); });
+  const create = () => run(() => api('POST', '/links', { path, days: days ? Number(days) : null, password }), 'Link created').then(ok => { if (ok) { setPassword(''); reload(); } });
   return (
     <div className="stack">
       <p className="muted">Anyone who has the link can {isDir ? 'see and download everything in this folder' : 'download this file'} without signing in. Nobody can change anything with it.</p>
       {data.links.length > 0 && <ul className="members">{data.links.map(l => (
         <li key={l.id}>
           <Link2 size={17} />
-          <span><input readOnly aria-label="Link address" value={linkUrl(l)} onFocus={e => e.target.select()} /><small>By {l.by} · {l.expires ? `until ${date(l.expires)}` : 'no end date'} · {l.downloads} download{l.downloads === 1 ? '' : 's'}</small></span>
+          <span><input readOnly aria-label="Link address" value={linkUrl(l)} onFocus={e => e.target.select()} /><small>By {l.by} · {l.expires ? `until ${date(l.expires)}` : 'no end date'} · {l.downloads} download{l.downloads === 1 ? '' : 's'}{l.protected ? ' · password' : ''}</small></span>
           <button className="icon-btn" aria-label="Copy link" onClick={() => copy(l)}><Copy size={15} /></button>
           <button className="icon-btn" aria-label="Delete link" onClick={() => run(() => api('DELETE', `/links/${l.id}`), 'Link deleted').then(ok => { if (ok) reload(); })}><Trash2 size={15} /></button>
         </li>
@@ -102,7 +103,10 @@ function LinkTab({ path, isDir }: { path: string; isDir: boolean }) {
             {!data.maxDays && <option value="">Until deleted</option>}
           </select>
         </Field>
-        <button className="btn primary" onClick={create}><Link2 size={16} />Create link</button>
+        <Field label="Password (optional)" hint="At least 6 characters.">
+          <input type="password" autoComplete="new-password" value={password} onChange={e => setPassword(e.target.value)} />
+        </Field>
+        <button className="btn primary" disabled={password.length > 0 && password.length < 6} onClick={create}><Link2 size={16} />Create link</button>
       </div>
     </div>
   );

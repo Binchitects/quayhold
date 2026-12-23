@@ -6,6 +6,7 @@ HERE=$(cd "$(dirname "$0")" && pwd)
 OLD=$1
 NEW=${2:-$(ls -v "$HERE"/../dist/quayhold-installer-* | grep -v '\.sha256$' | tail -1)}
 STACK=${STACK:-/tmp/qh-up}
+sh "$HERE/networks.sh" qh-up 202
 "$OLD" install --prefix "$STACK" --project qh-up --no-service --yes --lan-ip 127.0.0.1 --bind-ip 127.0.0.1 \
     --http-port 28080 --https-port 28443 --ldaps-port 20636 --dot-port 20853 --smb-port 20445 --dns-port 25353 >/dev/null
 STACK="$STACK" python3 -B "$HERE/upgrade.py" seed

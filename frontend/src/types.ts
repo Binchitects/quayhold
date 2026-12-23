@@ -79,7 +79,7 @@ export type Storage = {
   enforce: boolean; defaultUser: Limit; defaultGroup: Limit; usersMayShare: boolean; maxSharesPerUser: number; publicLinks: boolean; linkMaxDays: number; at: number; folders: StorageFolder[];
 };
 export type MyFolder = { path: string; used: number; limit: number; state: string };
-export type LinkInfo = { id: string; path: string; by: string; created: number; expires: number | null; downloads: number; dir: boolean; url: string };
+export type LinkInfo = { id: string; path: string; by: string; created: number; expires: number | null; downloads: number; protected: boolean; dir: boolean; url: string };
 export type Links = { enabled: boolean; maxDays: number; links: LinkInfo[] };
 export type PublicItem = { name: string; dir: boolean; size: number; by: string; expires: number | null; entries: { name: string; dir: boolean; size: number; modified: number }[] };
 export type FileVersions = {
@@ -101,6 +101,6 @@ export type BackupInfo = { id: string; at: number; kind: string; files: number; 
 export type BackupStatus = {
   config: { auto: boolean; everyHours: number; keep: number; mirror: boolean };
   job: { running: string | null; done: number; total: number; finishedAt: number; result: string | null; failed: boolean };
-  backups: BackupInfo[]; error: string | null; mirrorAvailable: boolean; mirrorSameDisk: boolean;
+  backups: BackupInfo[]; error: string | null; mirrorAvailable: boolean; mirrorSameDisk: boolean; mirrorLocked: number;
 };
 export type BackupContents = { folders: string[]; files: { name: string; size: number }[] };

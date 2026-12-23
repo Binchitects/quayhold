@@ -36,9 +36,9 @@ const DEFAULTS: [(&str, &str); 12] = [
 ];
 const SECRET_KEYS: [&str; 6] = ["DOMAIN", "LAN_IP", "LDAP_BASE_DN", "LDAP_ADMIN_PASSWORD", "ADMIN_PASSWORD", "BIND_IP"];
 
-/// Credentials of the internal object store. Unlike the directory passwords these protect no data
+/// Credentials of the internal object store, and the recovery key that encrypts the backup folder. Unlike the directory passwords these protect no data
 /// by themselves, so a missing one is simply generated again.
-const STORE_KEYS: [&str; 4] = ["STORE_RPC_SECRET", "STORE_ADMIN_TOKEN", "STORE_KEY_ID", "STORE_SECRET"];
+const STORE_KEYS: [&str; 5] = ["STORE_RPC_SECRET", "STORE_ADMIN_TOKEN", "STORE_KEY_ID", "STORE_SECRET", "BACKUP_KEY"];
 
 fn store_secret(key: &str) -> String {
     let hex = |n: usize| (0..n).map(|_| format!("{:02x}", rand::random::<u8>())).collect::<String>();

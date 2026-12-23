@@ -14,6 +14,7 @@ use std::process::Command;
 const USAGE: &str = "qhctl: install and manage quayhold
 
 Installing (run the installer file, or qhctl with a payload):
+  backup-key  print the recovery key that opens the backup folder
   install   [--lan-ip IP] [--domain quayhold.home.arpa] [--prefix DIR] [--bind-ip IP]
             [--http-port N] [--https-port N] [--ldaps-port N] [--dot-port N] [--smb-port N] [--dns-port N]
             [--project NAME] [--no-service] [--no-start] [--yes]
@@ -56,7 +57,7 @@ fn bundle() -> Result<()> {
     // Placeholders satisfy compose's required variables while building.
     let status = Command::new("docker")
         .args(["compose", "-p", "quayhold-build", "build"])
-        .envs([("LDAP_BASE_DN", "x"), ("LDAP_ADMIN_PASSWORD", "x"), ("ADMIN_PASSWORD", "x"), ("LAN_IP", "127.0.0.1"), ("VERSION", version.as_str()), ("STORE_RPC_SECRET", "x"), ("STORE_ADMIN_TOKEN", "x"), ("STORE_KEY_ID", "x"), ("STORE_SECRET", "x")])
+        .envs([("LDAP_BASE_DN", "x"), ("LDAP_ADMIN_PASSWORD", "x"), ("ADMIN_PASSWORD", "x"), ("LAN_IP", "127.0.0.1"), ("VERSION", version.as_str()), ("STORE_RPC_SECRET", "x"), ("STORE_ADMIN_TOKEN", "x"), ("STORE_KEY_ID", "x"), ("STORE_SECRET", "x"), ("BACKUP_KEY", "x")])
         .status()?;
     ensure!(status.success(), "docker compose build failed");
 
@@ -113,6 +114,11 @@ fn run() -> Result<()> {
         }
         Some("uninstall") => setup::uninstall(&root, &Flags::parse(rest, &[], &["purge", "yes"])?),
         Some("status") => manage::status(&root),
+        Some("backup-key") => {
+            println!("{}", root.env()?.need("BACKUP_KEY")?);
+            eprintln!("Keep this somewhere safe and away from this server: the backup folder cannot be opened without it.");
+            Ok(())
+        }
         Some("start") => manage::start(&root),
         Some("stop") => manage::stop(&root),
         Some("restart") => manage::restart(&root),

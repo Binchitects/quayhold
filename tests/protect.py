@@ -299,7 +299,15 @@ def as_root(script):
 
 as_root(f"rm -rf /t/{kept[5:]} && cp -a /t/{STACK[5:]}/backup /t/{kept[5:]} && rm -rf /t/{STACK[5:]}/backup")
 installer = os.environ["INSTALLER"]
+p = subprocess.run([f"{STACK}/bin/qhctl", "--root", STACK, "backup-key"], capture_output=True, text=True)
+RECOVERY_KEY = p.stdout.strip()
+check("the recovery key can be shown", p.returncode == 0 and len(RECOVERY_KEY) == 64, p.stderr)
+p = subprocess.run(["docker", "run", "--rm", "-v", "/tmp:/t", "debian:trixie-slim", "sh", "-c",
+                    f"cd /t/{kept[5:]} && grep -rlE 'userPassword|sambaNTPassword|alice data' . | head; find . -type f | wc -l; head -qc4 backups/*.json"], capture_output=True, text=True)
+lines = p.stdout.split()
+check("nothing readable in the backup folder", len(lines) == 2 and int(lines[0]) > 1000 and set(lines[1].split("QHE1")) == {""}, p.stdout[:500])
 subprocess.run([f"{STACK}/bin/qhctl", "--root", STACK, "uninstall", "--purge", "--yes"], check=True, capture_output=True)
+subprocess.run(["sh", f"{os.path.dirname(os.path.abspath(__file__))}/networks.sh", "qh-e2e", "201"], check=True)
 ports = "--http-port 18080 --https-port 18443 --ldaps-port 10636 --dot-port 10853 --smb-port 10445 --dns-port 15353".split()
 p = subprocess.run([installer, "install", "--prefix", STACK, "--project", "qh-e2e", "--no-service", "--yes", "--lan-ip", "127.0.0.1", "--bind-ip", "127.0.0.1", *ports], capture_output=True, text=True)
 check("a fresh installation", p.returncode == 0, p.stdout + p.stderr)
@@ -311,6 +319,11 @@ os.makedirs(FILES, exist_ok=True)
 os.chmod(FILES, 0o777)
 open(f"{FILES}/a.txt", "w").write("alice data\n")
 admin = admin_session()
+locked = eventually(lambda: admin.get("/admin/backups")[1]["mirrorLocked"], 60)
+check("a new installation cannot open them without the recovery key", locked and not backups(admin), admin.get("/admin/backups"))
+p = subprocess.run([f"{STACK}/bin/qhctl", "--root", STACK, "config", "set", f"BACKUP_KEY={RECOVERY_KEY}"], capture_output=True, text=True)
+check("set the recovery key", p.returncode == 0 and RECOVERY_KEY not in p.stdout, p.stdout + p.stderr)
+admin = admin_session()  # changing a setting restarts the server, which signs everyone out
 found = eventually(lambda: [b for b in backups(admin) if b["id"] == first], 40)
 check("the old backup is listed", bool(found) and found[0]["mirrored"] and not found[0]["stored"], backups(admin))
 j = restore(admin, first)

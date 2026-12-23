@@ -2,14 +2,17 @@
 
 This project follows [Semantic Versioning](https://semver.org/).
 
-## [Unreleased]
+## [0.1.0] - 2026-12-23
 
-First release, to be 0.1.0.
+First release.
 
-- Directory of users, groups and organisational units (OpenLDAP), managed from the web.
-- SMB3 network drives and web file access sharing one set of permissions.
-- Sharing with people and groups, and by public link.
-- Version history, deleted-file recovery, backup and restore, backed by an object store.
+### Added
+
+- Directory of users, groups and organisational units, managed from the web.
+- SMB 3 network drives and a web file manager sharing one set of permissions.
+- Sharing with people and groups, and by public link with expiry and optional password.
+- Version history, deleted-file recovery, backup and restore.
+- Encrypted backup copies to a folder of your choice, with a recovery key.
+- Two-step sign-in for the web app, optionally required by policy.
 - Storage limits, dashboards, audit log and DNS.
-- Two-step sign-in for the web app.
-- Single-file offline installer with `qhctl` for upgrade, repair and status.
+- Single-file offline installer, and `qhctl` for status, settings, upgrade and repair.

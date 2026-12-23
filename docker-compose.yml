@@ -83,6 +83,7 @@ services:
       STORE_KEY_ID: ${STORE_KEY_ID:?run qhctl repair}
       STORE_SECRET: ${STORE_SECRET:?run qhctl repair}
       BACKUP_DIR: /backup
+      BACKUP_KEY: ${BACKUP_KEY:?run qhctl repair}
     volumes:
       # Where mirrored backups go: set BACKUP_DIR in .env to a folder on another disk.
       - ${BACKUP_DIR:-./backup}:/backup

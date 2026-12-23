@@ -133,4 +133,21 @@ check("they read it on the web", erin.login("erin", "Zq7-erin-pass-1") and erin.
 ok, out = smb_ok("users", "erin", "Zq7-erin-pass-1", "cd alice; get all.txt /files/all.txt")
 check("and on the network drive", eventually(lambda: smb_ok("users", "erin", "Zq7-erin-pass-1", "cd alice; get all.txt /files/all.txt")[0], 30), out)
 check("nobody without an account", anon.get("/fs/download", path=f"{H}/all.txt")[0] == 401)
+# ---------- a link with a password ----------
+alice.upload(H, "locked.txt", b"behind a password\n")
+admin.ok("PUT", "/admin/policy", {**admin.get("/admin/policy")[1], "public_links": True, "users_may_share": True})
+check("too short a password is refused", make(alice, f"{H}/locked.txt", password="abc")[0] == 400)
+s, locked = make(alice, f"{H}/locked.txt", password="open-sesame")
+check("a link can have a password", s == 200 and locked["protected"], (s, locked))
+token = locked["url"][3:]
+holder_ = Web()
+check("without it nothing is shown", holder_.get(f"/public/{token}")[0] == 401)
+check("or downloaded", holder_.raw("GET", f"/api/public/{token}/download")[0] == 401)
+check("a wrong password is refused", holder_.api("POST", f"/public/{token}/unlock", {"password": "open-barley"})[0] == 403)
+check("the right one opens it", holder_.api("POST", f"/public/{token}/unlock", {"password": "open-sesame"})[0] == 204)
+check("and the file comes down", holder_.raw("GET", f"/api/public/{token}/download")[1] == "behind a password\n")
+check("only for whoever gave it", Web().get(f"/public/{token}")[0] == 401)
+results = [Web().api("POST", f"/public/{token}/unlock", {"password": "guess-again"})[0] for _ in range(11)]
+check("guessing is stopped", results[-1] == 429, results)
+check("the password is stored only as a hash", "open-sesame" not in dx("api", "cat /state/links.json")[1])
 finish()

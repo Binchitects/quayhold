@@ -173,14 +173,21 @@ fn private_dir(dir: &Path) -> std::io::Result<()> {
     std::fs::set_permissions(dir, std::fs::Permissions::from_mode(0o700))
 }
 
-/// Copies `from` to `to` so that `to` is either complete or absent.
-fn copy_into(from: &Path, to: &Path) -> std::io::Result<()> {
+/// Encrypts `from` into the backup folder.
+fn seal_into(app: &App, from: &Path, to: &Path) -> anyhow::Result<()> {
     private_dir(to.parent().unwrap_or(Path::new("/")))?;
-    let part = to.with_extension("part");
-    std::fs::copy(from, &part)?;
-    std::fs::set_permissions(&part, std::fs::Permissions::from_mode(0o600))?;
-    std::fs::File::open(&part)?.sync_all()?;
-    std::fs::rename(part, to)
+    app.sealer.seal_file(from, to)
+}
+
+/// The list of a backup in the backup folder.
+fn mirrored_manifest(app: &App, mirror: &Path, id: &str) -> anyhow::Result<Vec<u8>> {
+    app.sealer.open_bytes(&mirror.join(key(id)))
+}
+
+/// Backups in the backup folder that this installation's recovery key does not open.
+pub fn mirror_locked(app: &App) -> usize {
+    let Some(mirror) = mirror_dir() else { return 0 };
+    mirrored_ids().iter().filter(|id| mirrored_manifest(app, &mirror, id).is_err()).count()
 }
 
 // ---------- content ----------
@@ -194,8 +201,9 @@ pub async fn fetch(app: &App, sha: &str) -> anyhow::Result<PathBuf> {
             Ok(got) => ensure!(got == sha, "stored content of {sha} is damaged"),
             Err(e) => {
                 let Some(mirror) = mirror_dir() else { return Err(e) };
-                let (from, to) = (mirror.join(object_key(sha)), file.clone());
-                let got = tokio::task::spawn_blocking(move || std::fs::copy(&from, &to).and_then(|_| versions::hash_file(&to))).await??;
+                app.sealer.open_file(&mirror.join(app.sealer.object(sha)), &file)?;
+                let to = file.clone();
+                let got = tokio::task::spawn_blocking(move || versions::hash_file(&to)).await??;
                 ensure!(got == sha, "mirrored content of {sha} is damaged");
             }
         }
@@ -223,7 +231,7 @@ pub async fn manifest(app: &App, id: &str) -> anyhow::Result<Manifest> {
         Ok(b) => b,
         Err(e) => {
             let Some(mirror) = mirror_dir() else { return Err(e) };
-            std::fs::read(mirror.join(key(id))).map_err(|_| e)?
+            mirrored_manifest(app, &mirror, id).map_err(|_| e)?
         }
     };
     serde_json::from_slice(&bytes).context("the backup's list is damaged")
@@ -425,7 +433,7 @@ async fn write_mirror(app: &App, m: &Manifest, json: &[u8]) -> anyhow::Result<()
     let total = shas.len();
     for (n, sha) in shas.into_iter().enumerate() {
         progress(app, n, total);
-        let to = mirror.join(object_key(sha));
+        let to = mirror.join(app.sealer.object(sha));
         if to.is_file() {
             continue;
         }
@@ -433,16 +441,13 @@ async fn write_mirror(app: &App, m: &Manifest, json: &[u8]) -> anyhow::Result<()
         let v = rustix::fs::statvfs(&mirror)?;
         ensure!(v.f_bavail.saturating_mul(100) / v.f_blocks.max(1) >= limits.min_free_percent as u64, "the disk of the backup folder is nearly full");
         let temp = fetch(app, sha).await?;
-        let from = temp.clone();
-        let copied = tokio::task::spawn_blocking(move || copy_into(&from, &to)).await;
+        let copied = seal_into(app, &temp, &to);
         let _ = tokio::fs::remove_file(&temp).await;
-        copied??;
+        copied?;
     }
     let file = mirror.join(key(&m.id));
     private_dir(&mirror.join("backups"))?;
-    std::fs::write(file.with_extension("part"), json)?;
-    std::fs::set_permissions(file.with_extension("part"), std::fs::Permissions::from_mode(0o600))?;
-    std::fs::rename(file.with_extension("part"), file)?;
+    app.sealer.seal_bytes(json, &file)?;
     Ok(())
 }
 
@@ -455,6 +460,10 @@ async fn prune(app: &App, keep: usize, mirroring: bool) -> anyhow::Result<()> {
         app.store.delete(&key(id)).await?;
     }
     let Some(mirror) = mirror_dir().filter(|_| mirroring) else { return Ok(()) };
+    // A folder holding another installation's backups is left alone.
+    if mirror_locked(app) > 0 {
+        return Ok(());
+    }
     let mut ids: Vec<String> = mirrored_ids().into_iter().collect();
     ids.sort_by(|a, b| b.cmp(a));
     if ids.len() <= keep {
@@ -463,15 +472,17 @@ async fn prune(app: &App, keep: usize, mirroring: bool) -> anyhow::Result<()> {
     for id in ids.iter().skip(keep) {
         std::fs::remove_file(mirror.join(key(id)))?;
     }
-    sweep_mirror(&mirror, ids.into_iter().take(keep))
+    sweep_mirror(app, &mirror, ids.into_iter().take(keep))
 }
 
 /// Removes mirrored content that no remaining backup needs.
-fn sweep_mirror(mirror: &Path, keep: impl Iterator<Item = String>) -> anyhow::Result<()> {
+fn sweep_mirror(app: &App, mirror: &Path, keep: impl Iterator<Item = String>) -> anyhow::Result<()> {
     let mut used = HashSet::new();
     for id in keep {
-        let m: Manifest = serde_json::from_slice(&std::fs::read(mirror.join(key(&id)))?)?;
-        used.extend(m.shas().map(str::to_string));
+        // Without every list it is unknown what is still needed, so nothing is removed.
+        let Ok(bytes) = mirrored_manifest(app, mirror, &id) else { return Ok(()) };
+        let m: Manifest = serde_json::from_slice(&bytes)?;
+        used.extend(m.shas().map(|sha| app.sealer.object(sha).rsplit('/').next().unwrap_or_default().to_string()));
     }
     for dir in std::fs::read_dir(mirror.join("objects"))?.flatten() {
         for object in std::fs::read_dir(dir.path())?.flatten() {
@@ -489,7 +500,7 @@ pub async fn remove(app: &App, id: &str) -> anyhow::Result<()> {
     if let Some(mirror) = mirror_dir() {
         if mirror.join(key(id)).is_file() {
             std::fs::remove_file(mirror.join(key(id)))?;
-            sweep_mirror(&mirror, mirrored_ids().into_iter())?;
+            sweep_mirror(app, &mirror, mirrored_ids().into_iter())?;
         }
     }
     lock(&app.backups.cache).remove(id);
