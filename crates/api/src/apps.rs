@@ -10,6 +10,7 @@ use axum::Json;
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Map, Value};
 use std::io::Write;
+use std::net::IpAddr;
 use std::os::unix::fs::OpenOptionsExt;
 
 /// Names the server itself uses under its domain.
@@ -98,7 +99,7 @@ fn upstream(text: &str) -> Option<String> {
     let url = reqwest::Url::parse(text.trim()).ok()?;
     let bare = matches!(url.scheme(), "http" | "https") && url.path() == "/" && url.query().is_none() && url.fragment().is_none() && url.username().is_empty() && url.password().is_none();
     let host = url.host_str()?.trim_end_matches('.').to_ascii_lowercase();
-    let safe = match host.trim_matches(['[', ']']).parse::<std::net::IpAddr>() {
+    let safe = match host.trim_matches(['[', ']']).parse::<IpAddr>().map(|ip| ip.to_canonical()) {
         Ok(ip) => !ip.is_loopback() && !ip.is_unspecified(),
         Err(_) => {
             let last = host.rsplit('.').next().unwrap_or_default();
@@ -108,11 +109,40 @@ fn upstream(text: &str) -> Option<String> {
     (bare && safe).then(|| url.as_str().trim_end_matches('/').to_string())
 }
 
+/// The IPv4 networks this container is attached to, which are the stack's internal ones.
+fn own_networks() -> Vec<(u32, u32)> {
+    let table = std::fs::read_to_string("/proc/net/route").unwrap_or_default();
+    // Columns: interface, destination, gateway, ..., mask; addresses are little-endian hex.
+    let word = |s: &str| u32::from_str_radix(s, 16).map(u32::swap_bytes).ok();
+    table
+        .lines()
+        .skip(1)
+        .filter_map(|l| {
+            let f: Vec<&str> = l.split_whitespace().collect();
+            let (destination, gateway, mask) = (word(f.get(1)?)?, word(f.get(2)?)?, word(f.get(7)?)?);
+            (gateway == 0 && mask != 0).then_some((destination, mask))
+        })
+        .collect()
+}
+
+/// Whether an upstream is, or resolves to, a container of this stack.
+async fn reaches_stack(upstream: &str) -> bool {
+    let Ok(url) = reqwest::Url::parse(upstream) else { return true };
+    let host = url.host_str().unwrap_or_default().trim_matches(['[', ']']).to_string();
+    // Names this server cannot resolve are left to Traefik; containers' names always resolve.
+    let Ok(addresses) = tokio::net::lookup_host((host, url.port_or_known_default().unwrap_or(80))).await else { return false };
+    let networks = own_networks();
+    addresses.map(|a| a.ip().to_canonical()).any(|ip| match ip {
+        IpAddr::V4(v4) => ip.is_loopback() || networks.iter().any(|(net, mask)| u32::from(v4) & mask == *net),
+        IpAddr::V6(_) => ip.is_loopback(),
+    })
+}
+
 fn web_address(text: &str) -> bool {
     text.len() <= 500 && !text.chars().any(|c| c.is_whitespace() || c.is_control()) && reqwest::Url::parse(text).is_ok_and(|u| matches!(u.scheme(), "http" | "https") && u.host_str().is_some() && u.fragment().is_none())
 }
 
-fn check(e: &mut Entry) -> Res<()> {
+async fn check(e: &mut Entry) -> Res<()> {
     e.name = e.name.trim().to_string();
     e.description = e.description.trim().to_string();
     if e.name.is_empty() || e.name.len() > 60 || e.description.len() > 200 {
@@ -127,6 +157,9 @@ fn check(e: &mut Entry) -> Res<()> {
         }
     } else {
         e.upstream = upstream(&e.upstream).ok_or_else(|| Error::bad("Enter where the tool runs as http://host:port, using an IP address or a full host name. This server's own services cannot be published."))?;
+        if reaches_stack(&e.upstream).await {
+            return Err(Error::bad("That address belongs to this server's own services, which cannot be published."));
+        }
         e.url.clear();
     }
     e.redirect_uris = e.redirect_uris.iter().map(|u| u.trim().to_string()).filter(|u| !u.is_empty()).collect();
@@ -153,15 +186,18 @@ pub async fn routes(State(app): State<Shared>) -> Res<Json<Value>> {
     for e in load(&app)?.into_iter().filter(|e| !e.upstream.is_empty()) {
         let host = e.host(&app);
         let name = format!("app-{}", e.id);
-        routers.insert(name.clone(), json!({ "entryPoints": ["https"], "rule": format!("Host(`{host}`)"), "service": name, "priority": 1000, "tls": {}, "middlewares": [name] }));
+        // Either way, identity headers sent by the browser never reach the tool. Both spellings,
+        // because many tools read "-" and "_" in header names as the same thing.
+        let blank: std::collections::BTreeMap<String, &str> = IDENTITY.iter().flat_map(|h| [h.to_string(), h.replace('-', "_")]).map(|h| (h, "")).collect();
+        let strip = format!("strip-{}", e.id);
+        middlewares.insert(strip.clone(), json!({ "headers": { "customRequestHeaders": blank } }));
+        let mut chain = vec![strip];
+        if e.protect {
+            middlewares.insert(name.clone(), json!({ "forwardAuth": { "address": format!("http://api:8080/sso/forward/{}", e.id), "authResponseHeaders": IDENTITY } }));
+            chain.push(name.clone());
+        }
+        routers.insert(name.clone(), json!({ "entryPoints": ["https"], "rule": format!("Host(`{host}`)"), "service": name, "priority": 1000, "tls": {}, "middlewares": chain }));
         routers.insert(format!("sso-{}", e.id), json!({ "entryPoints": ["https"], "rule": format!("Host(`{host}`) && PathPrefix(`/_quayhold/`)"), "service": "sso", "priority": 2000, "tls": {} }));
-        // Either way, identity headers sent by the browser never reach the tool.
-        let middleware = if e.protect {
-            json!({ "forwardAuth": { "address": format!("http://api:8080/sso/forward/{}", e.id), "authResponseHeaders": IDENTITY } })
-        } else {
-            json!({ "headers": { "customRequestHeaders": IDENTITY.map(|h| (h, "")).into_iter().collect::<std::collections::BTreeMap<_, _>>() } })
-        };
-        middlewares.insert(name.clone(), middleware);
         services.insert(name, json!({ "loadBalancer": { "servers": [{ "url": e.upstream }] } }));
     }
     let mut http = Map::new();
@@ -215,7 +251,7 @@ fn name_app(app: &App, e: &Entry) -> Res<()> {
 
 pub async fn create(State(app): State<Shared>, auth: Auth, Json(mut e): Json<Entry>) -> Res<(StatusCode, Json<Value>)> {
     auth.require_admin()?;
-    check(&mut e)?;
+    check(&mut e).await?;
     e.id = e.id.trim().to_lowercase();
     if !valid_id(&e.id) {
         return Err(Error::bad("The short name uses small letters, digits and hyphens, up to 32 of them, and cannot be one the server uses itself."));
@@ -237,7 +273,7 @@ pub async fn create(State(app): State<Shared>, auth: Auth, Json(mut e): Json<Ent
 
 pub async fn update(State(app): State<Shared>, auth: Auth, Path(id): Path<String>, Json(mut e): Json<Entry>) -> Res<Json<Value>> {
     auth.require_admin()?;
-    check(&mut e)?;
+    check(&mut e).await?;
     let _guard = app.write_lock.lock().await;
     let mut all = load(&app)?;
     let slot = all.iter_mut().find(|a| a.id == id).ok_or_else(|| Error::not_found("No such app."))?;
@@ -297,7 +333,7 @@ mod tests {
         for bad in [
             "http://store:3900", "http://ldap", "http://api:8080", "http://quayhold-store-1:3903", "http://store.quayhold_backend:3900", "http://store.:3900",
             "http://127.0.0.1:80", "http://[::1]", "http://0.0.0.0", "http://localhost:3000", "http://x.localhost", "ftp://10.0.0.5", "http://u:p@10.0.0.5",
-            "http://10.0.0.5/path", "10.0.0.5:80", "http://a.b`)||Host(`c",
+            "http://[::ffff:127.0.0.1]", "http://10.0.0.5/path", "10.0.0.5:80", "http://a.b`)||Host(`c",
         ] {
             assert!(upstream(bad).is_none(), "{bad}");
         }

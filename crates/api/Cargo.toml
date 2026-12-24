@@ -21,7 +21,8 @@ percent-encoding = "2"
 qrcode = { version = "0.14", default-features = false, features = ["svg"] }
 http-body-util = "0.1"
 rand = "0.8"
-rsa = { version = "0.9", features = ["sha2"] }
+ring = "0.17"
+rsa = "0.9"
 rustix = { version = "1", features = ["fs"] }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"

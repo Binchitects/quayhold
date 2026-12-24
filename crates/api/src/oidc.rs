@@ -10,9 +10,9 @@ use axum::response::{IntoResponse, Response};
 use axum::Json;
 use base64::engine::general_purpose::{STANDARD, URL_SAFE_NO_PAD};
 use base64::Engine;
-use rsa::pkcs1v15::SigningKey;
+use ring::rand::SystemRandom;
+use ring::signature::{RsaKeyPair, RSA_PKCS1_SHA256};
 use rsa::pkcs8::{DecodePrivateKey, EncodePrivateKey, LineEnding};
-use rsa::signature::{RandomizedSigner, SignatureEncoding};
 use rsa::traits::PublicKeyParts;
 use rsa::RsaPrivateKey;
 use serde::Deserialize;
@@ -52,9 +52,13 @@ fn sign(app: &App, claims: &Value) -> Result<String> {
     let (key, kid) = key(app)?;
     let part = |v: &Value| URL_SAFE_NO_PAD.encode(v.to_string());
     let body = format!("{}.{}", part(&json!({ "alg": "RS256", "typ": "JWT", "kid": kid })), part(claims));
-    // Signing with randomness blinds the private-key operation against timing.
-    let signature = SigningKey::<Sha256>::new(key).sign_with_rng(&mut rand::thread_rng(), body.as_bytes());
-    Ok(format!("{body}.{}", URL_SAFE_NO_PAD.encode(signature.to_bytes())))
+    // The private-key operation is ring's, which runs in constant time; the `rsa` crate only
+    // makes the key and reads its public half (its own signing has an open timing advisory).
+    let der = key.to_pkcs8_der()?;
+    let pair = RsaKeyPair::from_pkcs8(der.as_bytes()).map_err(|_| anyhow::anyhow!("the OpenID Connect key cannot be used"))?;
+    let mut signature = vec![0; pair.public().modulus_len()];
+    pair.sign(&RSA_PKCS1_SHA256, &SystemRandom::new(), body.as_bytes(), &mut signature).map_err(|_| anyhow::anyhow!("signing failed"))?;
+    Ok(format!("{body}.{}", URL_SAFE_NO_PAD.encode(signature)))
 }
 
 pub async fn discovery(State(app): State<Shared>) -> Json<Value> {

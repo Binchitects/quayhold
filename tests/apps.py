@@ -104,6 +104,15 @@ try:
     h = seen(cookie, headers={"Remote-User": "admin", "Remote-Groups": "admins"})
     check("the tool is told who it is", h.get("remote-user") == "alice" and h.get("remote-email") == "alice@example.test" and h.get("remote-name") == "Alice Example", h)
     check("and their groups, not what the browser claims", "team" in h.get("remote-groups", "") and "admins" not in h.get("remote-groups", ""), h)
+    # Many tools fold "-" and "_" in header names together.
+    FORGED = {"Remote_User": "admin", "Remote_Groups": "admins", "remote_name": "x", "Remote_Email": "x@x"}
+    h = seen(cookie, headers=FORGED)
+    check("underscore spellings are removed too", h.get("remote-user") == "alice" and not [k for k in h if k.startswith("remote_")], h)
+    ip = subprocess.run(["docker", "inspect", "-f", '{{(index .NetworkSettings.Networks "%s_backend").IPAddress}}' % env["COMPOSE_PROJECT_NAME"], f"{env['COMPOSE_PROJECT_NAME']}-store-1"], capture_output=True, text=True).stdout.strip()
+    for bad in (f"http://{ip}:3900", f"http://[::ffff:{ip}]:3900"):
+        s, b = admin.api("POST", "/admin/apps", {**wiki, "id": "sneak", "upstream": bad})
+        check(f"refuses a container by address {bad}", ip and s == 400, (s, b))
+        admin.api("DELETE", "/admin/apps/sneak")
     check("someone outside the team is refused", sign_in_to_app(bob)[1][:2] == ("authorize", 403))
     check("the main cookie is not an app session", visit("/", alice.cookie)[0] == 302)
     check("routes and checks are not served outside", "routers" not in visit("/internal/routes", host=DOMAIN)[1] and "remote-user" not in str(visit("/sso/forward/wiki", cookie, host=DOMAIN)[2].headers).lower())
@@ -128,6 +137,8 @@ try:
     check("the tool is open", eventually(lambda: visit("/")[0] == 200))
     h = seen("", headers={"Remote-User": "admin", "Remote-Groups": "admins"})
     check("but forged identities never reach it", "remote-user" not in h and "remote-groups" not in h, h)
+    h = seen("", headers=FORGED)
+    check("in either spelling", not [k for k in h if k.startswith("remote")], h)
 
     # ---------- OpenID Connect ----------
     back = "https://tracker.example.test/callback"
