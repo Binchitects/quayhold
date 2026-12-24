@@ -384,3 +384,13 @@ a.btn.primary { color: var(--on-brand); }
 
 .qr { width: 200px; height: 200px; align-self: center; background: #fff; border-radius: 8px; padding: 6px; }
 .codes { display: grid; grid-template-columns: 1fr 1fr; gap: 6px 18px; list-style: none; padding: 0; }
+
+/* ---------- app portal ---------- */
+.apps { display: grid; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); gap: 14px; margin-top: 26px; }
+.app-tile { display: flex; align-items: center; gap: 14px; padding: 18px; color: var(--ink); text-decoration: none; }
+.app-tile:hover { border-color: var(--gold-line); }
+.app-tile > span:nth-child(2) { flex: 1; min-width: 0; }
+.app-tile strong, .app-tile small { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.app-tile small { color: var(--ink-3); font-size: .8rem; }
+.app-letter { display: grid; place-items: center; width: 42px; height: 42px; border-radius: 12px; background: var(--gold-soft); color: var(--gold); font-weight: 600; font-size: 1.15rem; flex: none; }
+.picks { display: flex; flex-direction: column; gap: 10px; max-height: 220px; overflow: auto; padding-left: 2px; }

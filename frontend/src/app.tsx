@@ -1,6 +1,6 @@
 import { createContext, useContext, useEffect, useState, type ReactNode } from 'react';
 import {
-  Activity, ChartLine, Database, DatabaseBackup, FolderClosed, FolderTree, Gauge, Globe, HardDrive, KeyRound, LogOut, Menu as MenuIcon,
+  Activity, AppWindow, ChartLine, Database, DatabaseBackup, FolderClosed, FolderTree, Gauge, Globe, HardDrive, KeyRound, LogOut, Menu as MenuIcon,
   ScrollText, Server, Share2, ShieldCheck, Users, UsersRound,
 } from 'lucide-react';
 import { api, setCsrf, whenSignedOut } from './api';
@@ -23,10 +23,11 @@ import { Sessions } from './pages/Sessions';
 import { Dns } from './pages/Dns';
 import { Protection } from './pages/Protection';
 import { MustEnrol } from './pages/TwoFactor';
+import { Apps, Handover, Portal } from './pages/Apps';
 
 const ADMIN_PAGES: Record<string, () => ReactNode> = {
   '/admin': () => <Overview />, '/admin/monitor': () => <Monitor />, '/admin/storage': () => <Storage />, '/admin/backup': () => <Protection />, '/admin/directory': () => <Directory />, '/admin/shares': () => <Shares />,
-  '/admin/policy': () => <Policy />, '/admin/events': () => <Events />, '/admin/sessions': () => <Sessions />, '/admin/dns': () => <Dns />,
+  '/admin/policy': () => <Policy />, '/admin/events': () => <Events />, '/admin/sessions': () => <Sessions />, '/admin/dns': () => <Dns />, '/admin/apps': () => <Apps />,
 };
 
 const MeContext = createContext<Me>(null!);
@@ -49,6 +50,7 @@ function SignedIn() {
     <MeContext.Provider value={me}>
       {me.mustChange ? <MustChange onDone={load} onSignOut={signOut} />
         : me.mustEnrol ? <MustEnrol onDone={load} onSignOut={signOut} />
+        : path === '/sso' ? <Handover />
         : <Shell path={path} onSignOut={signOut} />}
     </MeContext.Provider>
   );
@@ -65,6 +67,7 @@ function Shell({ path, onSignOut }: { path: string; onSignOut: () => void }) {
     [`/files/homes/${me.uid}`, 'My files', <FolderClosed />],
     ['/shared', 'Shared with me', <Share2 />],
     ['/files/groups', 'Group folders', <UsersRound />],
+    ['/apps', 'Apps', <AppWindow />],
   ];
   const admin: NavItem[] = [
     ['/admin', 'Overview', <Gauge />],
@@ -72,6 +75,7 @@ function Shell({ path, onSignOut }: { path: string; onSignOut: () => void }) {
     ['/files', 'All files', <HardDrive />],
     ['/admin/directory', 'Users and groups', <Users />],
     ['/admin/shares', 'Shared folders', <FolderTree />],
+    ['/admin/apps', 'App registry', <AppWindow />],
     ['/admin/storage', 'Storage limits', <Database />],
     ['/admin/backup', 'Versions and backup', <DatabaseBackup />],
     ['/admin/policy', 'Security policy', <ShieldCheck />],
@@ -92,6 +96,7 @@ function Shell({ path, onSignOut }: { path: string; onSignOut: () => void }) {
   if (path === '/' || path === '/signin') page = <Files path={`homes/${me.uid}`} />;
   else if (path === '/files' || path.startsWith('/files/')) page = <Files path={decodeURIComponent(path.slice(7))} />;
   else if (path === '/shared') page = <Shared />;
+  else if (path === '/apps') page = <Portal />;
   else if (path === '/account') page = <Account />;
   else if (me.admin && ADMIN_PAGES[path]) page = ADMIN_PAGES[path]();
   else page = <div className="page"><div className="empty"><Server size={28} /><h3>Page not found</h3></div></div>;

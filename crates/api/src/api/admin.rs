@@ -316,22 +316,22 @@ pub async fn set_policy(State(app): State<Shared>, auth: Auth, Json(mut new): Js
 
 #[derive(Serialize, Deserialize, Clone)]
 pub struct Record {
-    name: String,
-    kind: String,
-    value: String,
+    pub name: String,
+    pub kind: String,
+    pub value: String,
 }
 
 #[derive(Serialize, Deserialize, Default)]
 pub struct Zone {
     domain: String,
-    records: Vec<Record>,
+    pub records: Vec<Record>,
 }
 
-fn load_zone(app: &App) -> Zone {
+pub fn load_zone(app: &App) -> Zone {
     std::fs::read_to_string(app.dns.join("zone.json")).ok().and_then(|s| serde_json::from_str(&s).ok()).unwrap_or_default()
 }
 
-fn save_zone(app: &App, zone: &Zone) -> Res<()> {
+pub fn save_zone(app: &App, zone: &Zone) -> Res<()> {
     let tmp = app.dns.join("zone.tmp");
     std::fs::write(&tmp, serde_json::to_vec_pretty(zone).map_err(anyhow::Error::from)?)?;
     std::fs::rename(tmp, app.dns.join("zone.json"))?;

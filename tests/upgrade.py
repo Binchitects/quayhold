@@ -62,4 +62,8 @@ else:
     check("after: start a backup", admin.api("POST", "/admin/backups")[0] in (202, 409))
     done = eventually(lambda: (lambda b: b if not b["job"]["running"] and b["backups"] else None)(admin.get("/admin/backups")[1]), 120)
     check("after: the backup holds the existing data", bool(done) and done["backups"][0]["files"] >= 2 and done["backups"][0]["errors"] == 0, admin.get("/admin/backups"))
+    name = f"probe.{env['DOMAIN']}"
+    check("after: an app can be published", admin.api("POST", "/admin/apps", {"id": "probe", "name": "Probe", "upstream": "http://192.0.2.1:80", "protect": True, "everyone": True})[0] == 201)
+    probe = lambda: cli("curl", "-s", "-o", "/dev/null", "-w", "%{http_code}", "--cacert", "/ca.crt", "--resolve", f"{name}:{WEB}:{HOST}", f"https://{name}:{WEB}/")[1]
+    check("after: its route asks for sign-in", eventually(lambda: probe() == "302", 30), probe())
 finish()

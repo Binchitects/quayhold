@@ -2,6 +2,7 @@
 //! Runs behind Traefik, which terminates TLS.
 mod activity;
 mod api;
+mod apps;
 mod audit;
 mod auth;
 mod backup;
@@ -10,10 +11,12 @@ mod fsops;
 mod links;
 mod maintenance;
 mod metrics;
+mod oidc;
 mod quota;
 mod seal;
 mod settings;
 mod shares;
+mod sso;
 mod store;
 mod twofactor;
 mod versions;
@@ -35,6 +38,9 @@ pub struct App {
     pub dns: PathBuf,
     pub domain: String,
     pub smb_host: String,
+    /// The port browsers use for HTTPS.
+    pub https_port: u16,
+    pub sso: sso::Sso,
     pub sessions: auth::Sessions,
     /// Serialises account, share and DNS changes.
     pub write_lock: tokio::sync::Mutex<()>,
@@ -59,6 +65,23 @@ pub struct App {
 }
 
 pub type Shared = Arc<App>;
+
+impl App {
+    /// ":port" for addresses, or nothing for the usual one.
+    pub fn port_suffix(&self) -> String {
+        match self.https_port {
+            443 => String::new(),
+            p => format!(":{p}"),
+        }
+    }
+    /// The main web address.
+    pub fn origin(&self) -> String {
+        format!("https://{}{}", self.domain, self.port_suffix())
+    }
+    pub fn issuer(&self) -> String {
+        format!("{}/api/oidc", self.origin())
+    }
+}
 
 /// An error that is safe to show to the signed-in user.
 #[derive(Debug)]
@@ -139,6 +162,17 @@ fn routes() -> Router<Shared> {
         .route("/me/two-factor/start", post(account::two_factor_start))
         .route("/me/two-factor/confirm", post(account::two_factor_confirm))
         .route("/admin/users/{uid}/two-factor", axum::routing::delete(directory::user_two_factor_off))
+        .route("/apps", get(crate::apps::portal))
+        .route("/admin/apps", get(crate::apps::list).post(crate::apps::create))
+        .route("/admin/apps/{id}", put(crate::apps::update).delete(crate::apps::delete))
+        .route("/admin/apps/{id}/secret", post(crate::apps::new_secret))
+        .route("/sso/authorize", post(crate::sso::authorize))
+        .route("/oidc/.well-known/openid-configuration", get(crate::oidc::discovery))
+        .route("/oidc/jwks", get(crate::oidc::jwks))
+        .route("/oidc/authorize", get(crate::oidc::authorize))
+        .route("/oidc/continue", post(crate::oidc::resume))
+        .route("/oidc/token", post(crate::oidc::token))
+        .route("/oidc/userinfo", get(crate::oidc::userinfo).post(crate::oidc::userinfo))
         .route("/principals", get(account::principals))
         .route("/shared", get(files::shared_with_me))
         .route("/storage", get(account::storage))
@@ -204,6 +238,8 @@ async fn main() -> Result<()> {
         dns: std::env::var("DNS_DIR").unwrap_or_else(|_| "/dns".into()).into(),
         domain: env("DOMAIN")?,
         smb_host: env("LAN_IP")?,
+        https_port: env("HTTPS_PORT")?.parse()?,
+        sso: Default::default(),
         sessions: Default::default(),
         write_lock: Default::default(),
         settings: std::sync::RwLock::new(settings::Settings::load(&state)),
@@ -225,6 +261,7 @@ async fn main() -> Result<()> {
     });
     audit::migrate(&app);
     api::admin::seed_dns(&app)?;
+    oidc::ensure_key(&app)?;
     tokio::spawn(maintenance::run(app.clone()));
     tokio::spawn(quota::run(app.clone()));
     tokio::spawn(metrics::run(app.clone()));
@@ -256,6 +293,11 @@ async fn main() -> Result<()> {
 
     let router = Router::new()
         .nest("/api", routes())
+        // Not under /api, so the main address never serves them: Traefik's own requests, and the
+        // callback on each app's host.
+        .route("/internal/routes", get(apps::routes))
+        .route("/sso/forward/{id}", axum::routing::any(sso::forward))
+        .route("/_quayhold/callback", get(sso::callback))
         .fallback(|| async { Error::not_found("Not found.") })
         .layer(axum::middleware::from_fn(headers))
         .with_state(app);

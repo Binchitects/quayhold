@@ -69,6 +69,10 @@ impl Sessions {
         v.sort_by(|a, b| b.seen.cmp(&a.seen));
         v
     }
+    /// Whose session this is, while it lasts.
+    pub fn owner(&self, public: &str) -> Option<String> {
+        self.live.lock().unwrap_or_else(|e| e.into_inner()).values().find(|s| s.public == public && s.expires > Instant::now()).map(|s| s.uid.clone())
+    }
     pub fn revoke(&self, public: &str) -> bool {
         let mut live = self.live.lock().unwrap_or_else(|e| e.into_inner());
         let before = live.len();
@@ -103,6 +107,8 @@ pub struct Auth {
     pub creds: Creds,
     pub csrf: String,
     pub ip: String,
+    /// The public identifier of this session.
+    pub session: String,
 }
 
 impl Auth {
@@ -125,11 +131,11 @@ impl FromRequestParts<Shared> for Auth {
     async fn from_request_parts(parts: &mut Parts, app: &Shared) -> Result<Self, Response> {
         let id = cookie_value(&parts.headers).ok_or_else(signed_out)?;
         let ip = client_ip(&parts.headers);
-        let (uid, csrf) = {
+        let (uid, csrf, session) = {
             let mut live = app.sessions.live.lock().unwrap_or_else(|e| e.into_inner());
             let s = live.get_mut(id).filter(|s| s.expires > Instant::now()).ok_or_else(signed_out)?;
             s.seen = chrono::Utc::now().timestamp();
-            (s.uid.clone(), s.csrf.clone())
+            (s.uid.clone(), s.csrf.clone(), s.public.clone())
         };
         if !matches!(parts.method, Method::GET | Method::HEAD) && parts.headers.get("x-csrf").and_then(|v| v.to_str().ok()) != Some(csrf.as_str()) {
             return Err(Error(StatusCode::FORBIDDEN, "This page has expired. Reload it and try again.".into()).into_response());
@@ -161,7 +167,7 @@ impl FromRequestParts<Shared> for Auth {
             gid: USERS_GID,
             groups: mine.iter().map(|g| g.gid).chain([USERS_GID]).collect(),
         };
-        Ok(Auth { user, admin, creds, csrf, ip })
+        Ok(Auth { user, admin, creds, csrf, ip, session })
     }
 }
 

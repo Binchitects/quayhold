@@ -28,7 +28,7 @@ jobs:
           ./bin/qhctl bundle
 
       - name: End-to-end tests
-        run: sh tests/run.sh basics features limits share protect twofactor
+        run: sh tests/run.sh basics features limits share protect twofactor apps
 
       - uses: actions/upload-artifact@v7
         with:

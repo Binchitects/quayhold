@@ -12,8 +12,8 @@ use std::path::{Path, PathBuf};
 use std::time::Duration;
 
 /// Settings and records under the state folder that a backup carries.
-const STATE_FILES: [&str; 12] = [
-    "shares.json", "smb-shares.json", "settings.json", "quota.json", "links.json", "versions.json", "twofactor.json",
+const STATE_FILES: [&str; 14] = [
+    "shares.json", "smb-shares.json", "settings.json", "quota.json", "links.json", "versions.json", "twofactor.json", "apps.json", "oidc-key.pem",
     "backup.json", "pwhistory.json", "file-usage.json", "audit.jsonl", "web-audit.log",
 ];
 const AREAS: [&str; 3] = ["homes", "groups", "shares"];

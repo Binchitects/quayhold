@@ -2,6 +2,14 @@
 
 This project follows [Semantic Versioning](https://semver.org/).
 
+## [Unreleased]
+
+### Added
+
+- App portal: publish internal tools under your domain with HTTPS and a DNS record, and choose who
+  may open them.
+- Single sign-on for those tools, at the proxy or with OpenID Connect.
+
 ## [0.1.1] - 2026-12-24
 
 ### Fixed

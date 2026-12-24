@@ -61,6 +61,13 @@ export function mock(method: string, path: string, _body: unknown, query?: Recor
     const p = String(query?.path ?? '');
     return { path: p, entries: listings[p] ?? [], canWrite: p !== '', canManage: p !== '', smb: p ? `\\\\192.168.1.10\\users\\${p.replace('homes/', '').replaceAll('/', '\\')}` : null } satisfies Listing;
   }
+  if (path === '/apps' || path === '/admin/apps') {
+    const apps = [
+      { id: 'wiki', name: 'Team wiki', description: 'How we work', upstream: 'http://192.168.1.20:3000', url: '', protect: true, everyone: true, users: [], groups: [], redirectUris: [], address: 'https://wiki.quayhold.home.arpa/' },
+      { id: 'tracker', name: 'Issue tracker', description: '', upstream: '', url: 'https://tracker.lan.example', protect: false, everyone: false, users: [], groups: ['design'], redirectUris: ['https://tracker.lan.example/callback'], address: 'https://tracker.lan.example' },
+    ];
+    return path === '/apps' ? apps : { apps, domain: 'quayhold.home.arpa', issuer: 'https://quayhold.home.arpa/api/oidc' };
+  }
   if (path === '/fs/security') return { path: String(query?.path), isDir: true, canManage: true, owner: 'amelia', entries: aces } satisfies Security;
   if (path === '/principals') return [...directory.users.map(u => ({ kind: 'u', name: u.uid, display: u.name })), ...directory.groups.map(g => ({ kind: 'g', name: g.name, display: g.name }))];
   if (path === '/fs/effective') return { read: true, write: false, full: false, via: ['Jonas Becker: Read'] };

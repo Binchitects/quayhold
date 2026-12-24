@@ -25,3 +25,7 @@ metrics:
 providers:
   file:
     filename: /etc/traefik/dynamic.yml
+  # Routes of the apps registered in the portal.
+  http:
+    endpoint: http://api:8080/internal/routes
+    pollInterval: 3s

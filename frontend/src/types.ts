@@ -104,3 +104,7 @@ export type BackupStatus = {
   backups: BackupInfo[]; error: string | null; mirrorAvailable: boolean; mirrorSameDisk: boolean; mirrorLocked: number;
 };
 export type BackupContents = { folders: string[]; files: { name: string; size: number }[] };
+
+export interface PortalApp { id: string; name: string; description: string; address: string }
+export interface AppEntry extends PortalApp { upstream: string; url: string; protect: boolean; everyone: boolean; users: string[]; groups: string[]; redirectUris: string[] }
+export interface AppsAdmin { apps: AppEntry[]; domain: string; issuer: string }

@@ -330,6 +330,42 @@ The object store inside the server is not encrypted.
 A public link can ask for a password of at least six characters. Ten wrong guesses block that link
 for fifteen minutes.
 
+## Apps and single sign-on
+
+**Administration → App registry** adds your team's own tools. Everyone sees the ones they may open
+under **Apps**. Administrators can open every app.
+
+**Publish a tool under this server's name.** Give it a short name such as `wiki` and where it runs,
+such as `http://192.168.1.20:3000`. Quayhold adds the DNS record and serves it at
+`https://wiki.<domain>` with the server certificate. Use an IP address or a full host name; this
+server's own services cannot be published, and a tool listening only on `127.0.0.1` cannot be
+reached, even on the same machine. Over `https://` the tool's own certificate must be publicly
+trusted.
+
+**Require sign-in at the proxy** lets only the chosen people through and tells the tool who they
+are in the `Remote-User`, `Remote-Name`, `Remote-Email` and `Remote-Groups` headers. Headers of
+those names sent by the browser are removed. The tool must accept connections from the Quayhold
+server only (use its firewall): anyone who can reach it directly can claim to be anybody.
+
+**OpenID Connect**, for tools that support it. Enter the tool's redirect address in the registry;
+the client secret is shown once. In the tool, set:
+
+| Setting | Value |
+|---|---|
+| Issuer | `https://<domain>/api/oidc` (with `:<port>` if HTTPS is not on 443) |
+| Client ID | the app's short name |
+| Client secret | as shown |
+| Scopes | `openid profile email` |
+
+The flow is the authorization code flow, with PKCE (S256) if the tool uses it, and RS256 ID tokens.
+There are no refresh tokens. The tool's server must resolve the domain to this server and trust
+`certs/ca.crt`.
+
+Signing out of Quayhold, or an administrator ending the session, ends proxy sign-in at once and
+stops new OpenID Connect tokens. A tool that keeps its own session after OpenID Connect sign-in
+keeps it until that expires. Group changes and disabled accounts take effect within about ten
+seconds at the proxy.
+
 ## Developing and testing
 
 `frontend/` is the web app (`npm run dev`, or `npm run mock` for sample data with no server).

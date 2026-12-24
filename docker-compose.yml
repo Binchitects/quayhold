@@ -77,6 +77,7 @@ services:
       ADMIN_PASSWORD: ${ADMIN_PASSWORD:?run qhctl init}
       DOMAIN: ${DOMAIN:-quayhold.home.arpa}
       LAN_IP: ${LAN_IP:?run qhctl init}
+      HTTPS_PORT: ${HTTPS_PORT:-443}
       STORE_URL: http://store:3900
       STORE_ADMIN_URL: http://store:3903
       STORE_ADMIN_TOKEN: ${STORE_ADMIN_TOKEN:?run qhctl repair}
