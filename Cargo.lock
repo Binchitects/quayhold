@@ -1222,7 +1222,7 @@ dependencies = [
 
 [[package]]
 name = "qh-api"
-version = "0.1.1"
+version = "0.2.0"
 dependencies = [
  "anyhow",
  "argon2",
@@ -1253,7 +1253,7 @@ dependencies = [
 
 [[package]]
 name = "qh-ctl"
-version = "0.1.1"
+version = "0.2.0"
 dependencies = [
  "anyhow",
  "rand 0.8.8",
@@ -1266,7 +1266,7 @@ dependencies = [
 
 [[package]]
 name = "qh-dns"
-version = "0.1.1"
+version = "0.2.0"
 dependencies = [
  "anyhow",
  "hickory-proto",
@@ -1277,7 +1277,7 @@ dependencies = [
 
 [[package]]
 name = "qh-init"
-version = "0.1.1"
+version = "0.2.0"
 dependencies = [
  "anyhow",
  "base64 0.22.1",
@@ -1289,7 +1289,7 @@ dependencies = [
 
 [[package]]
 name = "qh-quota"
-version = "0.1.1"
+version = "0.2.0"
 dependencies = [
  "libc",
  "serde_json",
@@ -1297,7 +1297,7 @@ dependencies = [
 
 [[package]]
 name = "qh-ui"
-version = "0.1.1"
+version = "0.2.0"
 dependencies = [
  "anyhow",
  "axum",
