@@ -11,7 +11,7 @@ time.sleep(3)
 alice, bob, carol = Web(), Web(), Web()
 check("users sign in", all(w.login(u, PW[u]) for w, u in ((alice, "alice"), (bob, "bob"), (carol, "carol"))))
 # Search must not depend on version history.
-check("turn version history off", admin.ok("PUT", "/admin/versions", {**admin.get("/admin/versions")[1]["config"], "enabled": False}))
+check("turn version history off", admin.ok("PUT", "/admin/versions", {**admin.get("/admin/versions")[1]["config"], "enabled": False, "minFreePercent": 1}))
 H = "homes/alice"
 
 

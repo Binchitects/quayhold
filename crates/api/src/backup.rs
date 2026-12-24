@@ -12,8 +12,8 @@ use std::path::{Path, PathBuf};
 use std::time::Duration;
 
 /// Settings and records under the state folder that a backup carries.
-const STATE_FILES: [&str; 14] = [
-    "shares.json", "smb-shares.json", "settings.json", "quota.json", "links.json", "versions.json", "twofactor.json", "apps.json", "oidc-key.pem",
+const STATE_FILES: [&str; 16] = [
+    "shares.json", "smb-shares.json", "settings.json", "quota.json", "links.json", "requests.json", "notices.json", "versions.json", "twofactor.json", "apps.json", "oidc-key.pem",
     "backup.json", "pwhistory.json", "file-usage.json", "audit.jsonl", "web-audit.log",
 ];
 const AREAS: [&str; 3] = ["homes", "groups", "shares"];
@@ -326,6 +326,10 @@ pub fn start(app: &Shared, kind: &'static str) -> Res<()> {
             Err(e) => (false, format!("{e:#}")),
         };
         app.record("system", "", "backup", &text, ok);
+        if !ok {
+            let to = crate::notices::admins(&app).await;
+            crate::notices::push(&app, &to, "backup-failed", "/admin/backup", |_| format!("A backup failed: {text}"));
+        }
         finish(&app, result);
     });
     Ok(())

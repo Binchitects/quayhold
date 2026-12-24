@@ -388,6 +388,37 @@ The index holds the text of everyone's files. It stays on the server, readable o
 part of backups, and is rebuilt from the files when missing. It stops taking new text while the
 disk is below the free-space limit used for versions.
 
+## Upload requests
+
+**Share → Request files** on a folder makes a link through which someone without an account adds
+files to it. They see the title you typed and your name; not the folder, its name or its contents.
+
+- Only the folder's owner, or someone with Full control, can make one. It stops working when they
+  can no longer share the folder, when it ends (it always has an end date), or when it is deleted.
+- You set the largest file, the number of files and, optionally, a password. All files together are
+  limited to 5 GB, or to the largest file if that is bigger. Storage limits of the folder apply too.
+- Nothing is taken while the disk is below the free-space limit set under **Versions and backup**.
+- Nothing is ever overwritten: a second `report.pdf` is stored as `report (2).pdf`.
+- Names starting with a dot and Windows shortcut and folder-settings files (`.lnk`, `.url`,
+  `desktop.ini` and the like) are refused.
+- Uploaded files are not checked for viruses. Open them with the same care as mail attachments.
+- Turning links off in **Security policy** turns requests off too.
+
+## Notifications
+
+**Notifications** in the sidebar lists, for the last 90 days:
+
+- files and folders someone shares with you, directly or through a group;
+- files arriving through your upload requests;
+- your storage limit being nearly or fully used (administrators hear about the other folders);
+- for administrators, a failed backup;
+- changes in folders you **Watch** (the button above a folder). They say how many files were added,
+  changed or removed, over the web or a network drive, including your own changes. Changes made
+  while the server was restarting are not reported. You can watch up to 20 folders that you have
+  been given access to, each with fewer than 50,000 items.
+
+Notifications stay inside the web app; nothing is sent by e-mail.
+
 ## Developing and testing
 
 `frontend/` is the web app (`npm run dev`, or `npm run mock` for sample data with no server).

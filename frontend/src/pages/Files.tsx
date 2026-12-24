@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState, type DragEvent, type MouseEvent } from 'react';
 import {
-  ArchiveRestore, ChevronRight, Copy, Download, File as FileIcon, FileImage, FileSpreadsheet, FileText, Folder, FolderOpen, FolderPlus,
+  ArchiveRestore, ChevronRight, Copy, Download, Eye, EyeOff, File as FileIcon, FileImage, FileSpreadsheet, FileText, Folder, FolderOpen, FolderPlus,
   HardDrive, History, Link2, Info, MoreHorizontal, Pencil, Search, Share2, Trash2, Upload, UsersRound,
 } from 'lucide-react';
 import { ShareDialog } from './Share';
@@ -8,7 +8,7 @@ import { DeletedDialog, VersionsTab } from './History';
 import { api, link, upload } from '../api';
 import { navigate } from '../router';
 import { useMe } from '../app';
-import type { Entry, Listing } from '../types';
+import type { Entry, Listing, Notices } from '../types';
 import { Confirm, ContextMenu, Dialog, Empty, Field, Loading, Tabs, useAction, useLoad, useToast, type MenuItem, type MenuState } from '../ui';
 import { bytes, dateTime } from '../format';
 import { SecurityTab } from './Security';
@@ -37,6 +37,8 @@ export function Files({ path }: { path: string }) {
   const [ask, setAsk] = useState<Ask>();
   const [drag, setDrag] = useState(false);
   const [progress, setProgress] = useState<{ name: string; value: number }>();
+  const watches = useLoad(() => api<Notices>('GET', '/notices'), [path]);
+  const watched = !!watches.data?.watches.includes(path);
   const input = useRef<HTMLInputElement>(null);
   const run = useAction();
   const toast = useToast();
@@ -112,6 +114,9 @@ export function Files({ path }: { path: string }) {
         <button className="btn ghost" disabled={!one || !data?.canWrite || parts.length < 2} onClick={() => one && setAsk({ type: 'rename', entry: one })}><Pencil size={16} />Rename</button>
         <button className="btn ghost" disabled={!chosen.length || !data?.canWrite || parts.length < 2} onClick={() => setAsk({ type: 'delete', names: selected })}><Trash2 size={16} />Delete</button>
         <span className="grow" />
+        {parts.length >= 2 && data && <button className="btn ghost" aria-pressed={watched} title="Notify me when files here change"
+          onClick={() => run(() => api('PUT', '/watch', { path, on: !watched }), watched ? 'No longer watching' : 'You will hear about changes here').then(ok => { if (ok) watches.reload(); })}>
+          {watched ? <EyeOff size={16} /> : <Eye size={16} />}{watched ? 'Stop watching' : 'Watch'}</button>}
         {data?.canManage && <button className="btn" onClick={() => setAsk({ type: 'give', path: one ? child(one.name) : path, dir: one ? one.dir : true })}><Link2 size={16} />Share</button>}
         {parts.length >= 2 && <button className="btn" onClick={() => setAsk({ type: 'props', path, tab: 'Security' })}><UsersRound size={16} />Permissions</button>}
       </div>

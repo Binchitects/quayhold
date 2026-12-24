@@ -139,13 +139,13 @@ function LinkList() {
     <div className="card">
       {!data ? <Loading error={error} /> : data.length === 0 ? <p className="muted pad">There are no links.</p> : (
         <table>
-          <thead><tr><th>Shared</th><th>By</th><th>Ends</th><th className="num">Downloads</th><th className="act" /></tr></thead>
+          <thead><tr><th>Shared</th><th>By</th><th>Ends</th><th className="num">Used</th><th className="act" /></tr></thead>
           <tbody>{data.map(l => (
             <tr key={l.id}>
-              <td className="name"><div><span>{l.path.split('/').pop()}<small>{l.path}</small></span></div></td>
+              <td className="name"><div><span>{l.path.split('/').pop()}<small>{l.path}{l.upload ? ' · upload request' : ''}</small></span></div></td>
               <td className="muted">{l.by}</td>
               <td className="muted">{l.expires ? date(l.expires) : 'No end date'}</td>
-              <td className="num">{l.downloads}</td>
+              <td className="num">{l.upload ? `${l.upload.files} received` : l.downloads}</td>
               <td className="act"><button className="btn small" onClick={() => run(() => api('DELETE', `/links/${l.id}`), 'Link deleted').then(ok => { if (ok) reload(); })}>Delete</button></td>
             </tr>
           ))}</tbody>

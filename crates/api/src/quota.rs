@@ -163,6 +163,12 @@ pub async fn scan(app: &App) -> Res<()> {
         // At the first scan after a start, `previous` is what was published before.
         if now != before && now != "ok" && !(now == "warning" && before == "over") {
             app.audit("system", if now == "over" { "storage-limit-reached" } else { "storage-warning" }, &format!("{} uses {} of {} bytes", f.path, f.used, if f.limit > 0 { f.limit } else { f.warn }));
+            let (to, link) = match f.path.strip_prefix("homes/").map(|p| p.split('/').next().unwrap_or(p)) {
+                Some(uid) => (crate::notices::user(app, uid).await, format!("/files/{}", f.path)),
+                None => (crate::notices::admins(app).await, "/admin/storage".to_string()),
+            };
+            let state = if now == "over" { "has reached its storage limit" } else { "is nearly full" };
+            crate::notices::push(app, &to, &format!("storage:{}", f.path), &link, |_| format!("“{}” {state}", f.path));
         }
     }
     if changed {

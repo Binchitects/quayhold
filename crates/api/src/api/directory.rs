@@ -327,6 +327,7 @@ pub async fn user_delete(State(app): State<Shared>, auth: Auth, Path(uid): Path<
     settings::forget(&app, &u.uid);
     app.twofactor.remove(&app, &u.uid)?;
     app.sessions.drop_user(&u.uid);
+    crate::notices::forget(&app, &u.uid)?;
     shares::kick(&app, std::slice::from_ref(&uid));
     archive(&app, &home)?;
     app.audit_as(&auth, "user-delete", &uid);

@@ -79,7 +79,10 @@ export type Storage = {
   enforce: boolean; defaultUser: Limit; defaultGroup: Limit; usersMayShare: boolean; maxSharesPerUser: number; publicLinks: boolean; linkMaxDays: number; at: number; folders: StorageFolder[];
 };
 export type MyFolder = { path: string; used: number; limit: number; state: string };
-export type LinkInfo = { id: string; path: string; by: string; created: number; expires: number | null; downloads: number; protected: boolean; dir: boolean; url: string };
+export type LinkInfo = { id: string; path: string; by: string; created: number; expires: number | null; downloads: number; protected: boolean; dir: boolean; url: string; upload: { title: string; files: number; bytes: number; maxFiles: number } | null };
+export type RequestInfo = { title: string; by: string; expires: number | null; maxFile: number; filesLeft: number; bytesLeft: number };
+export type Notice = { id: number; at: number; text: string; link: string; read: boolean };
+export type Notices = { unread: number; items: Notice[]; watches: string[] };
 export type Links = { enabled: boolean; maxDays: number; links: LinkInfo[] };
 export type PublicItem = { name: string; dir: boolean; size: number; by: string; expires: number | null; entries: { name: string; dir: boolean; size: number; modified: number }[] };
 export type FileVersions = {

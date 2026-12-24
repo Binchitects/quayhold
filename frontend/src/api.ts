@@ -38,10 +38,12 @@ export async function api<T = void>(method: string, path: string, body?: unknown
 }
 
 /** Uploads one file with progress; fetch cannot report upload progress. */
-export function upload(dir: string, file: File, onProgress: (fraction: number) => void): Promise<void> {
+export const upload = (dir: string, file: File, onProgress: (fraction: number) => void) => uploadTo('/fs/upload', { path: dir, name: file.name }, file, onProgress);
+
+export function uploadTo(path: string, query: Query, file: File, onProgress: (fraction: number) => void): Promise<void> {
   return new Promise((resolve, reject) => {
     const xhr = new XMLHttpRequest();
-    xhr.open('POST', url('/fs/upload', { path: dir, name: file.name }));
+    xhr.open('POST', url(path, query));
     xhr.setRequestHeader('x-csrf', csrf);
     xhr.setRequestHeader('content-type', 'application/octet-stream');
     xhr.upload.onprogress = e => e.lengthComputable && onProgress(e.loaded / e.total);

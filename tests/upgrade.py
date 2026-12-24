@@ -34,6 +34,7 @@ if sys.argv[1] == "seed":
     check("before: alice shares proj with bob", alice.share("homes/alice/proj", "u:bob", "read")[0] == 204)
     ok, out = smb_ok("projects", "bob", PW["bob"], "put /files/a.txt plan.txt")
     check("before: bob writes the named share", ok, out)
+    check("before: alice makes a link", alice.api("POST", "/links", {"path": "homes/alice/proj"})[0] == 200)
 else:
     admin = admin_session()
     check("after: admin signs in with the same password", True)
@@ -48,6 +49,9 @@ else:
     alice, bob = Web(), Web()
     check("after: users sign in", alice.login("alice", PW["alice"]) and bob.login("bob", PW["bob"]))
     check("after: files kept", bob.download("homes/alice/proj/doc.txt") == (200, "alice data\n") and bob.download("shares/projects/plan.txt")[0] == 200)
+    token = admin.get("/admin/links")[1][0]["url"][3:]
+    check("after: the link still opens", Web().get(f"/public/{token}")[0] == 200)
+    check("after: and takes no uploads", Web().raw("POST", f"/api/public/{token}/upload?name=x.txt", b"x")[0] == 404 and Web().get(f"/public/{token}/request")[0] == 404)
     ok, out = smb_ok("users", "bob", PW["bob"], "cd alice/proj; get doc.txt /files/u.txt")
     check("after: SMB still follows the permissions", ok, out)
     ok, out = smb_ok("users", "bob", PW["bob"], "cd alice/proj; put /files/a.txt no.txt")

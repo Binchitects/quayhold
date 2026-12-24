@@ -9,6 +9,7 @@ mod backup;
 mod directory;
 mod fsops;
 mod links;
+mod notices;
 mod maintenance;
 mod metrics;
 mod oidc;
@@ -43,6 +44,7 @@ pub struct App {
     pub https_port: u16,
     pub sso: sso::Sso,
     pub search: search::Search,
+    pub notices_lock: std::sync::Mutex<()>,
     pub sessions: auth::Sessions,
     /// Serialises account, share and DNS changes.
     pub write_lock: tokio::sync::Mutex<()>,
@@ -176,6 +178,11 @@ fn routes() -> Router<Shared> {
         .route("/oidc/token", post(crate::oidc::token))
         .route("/oidc/userinfo", get(crate::oidc::userinfo).post(crate::oidc::userinfo))
         .route("/search", post(crate::search::search))
+        .route("/notices", get(crate::notices::list).delete(crate::notices::clear))
+        .route("/notices/read", post(crate::notices::read))
+        .route("/watch", put(crate::notices::watch))
+        .route("/public/{token}/request", get(crate::links::open_request))
+        .route("/public/{token}/upload", post(crate::links::upload).layer(DefaultBodyLimit::disable()))
         .route("/principals", get(account::principals))
         .route("/shared", get(files::shared_with_me))
         .route("/storage", get(account::storage))
@@ -244,6 +251,7 @@ async fn main() -> Result<()> {
         https_port: env("HTTPS_PORT")?.parse()?,
         sso: Default::default(),
         search: Default::default(),
+        notices_lock: Default::default(),
         sessions: Default::default(),
         write_lock: Default::default(),
         settings: std::sync::RwLock::new(settings::Settings::load(&state)),
@@ -271,6 +279,9 @@ async fn main() -> Result<()> {
     tokio::spawn(metrics::run(app.clone()));
     tokio::spawn(versions::run(app.clone()));
     tokio::spawn(search::run(app.clone()));
+    tokio::spawn(notices::run(app.clone()));
+    let (data, started) = (app.data.clone(), std::time::SystemTime::now());
+    tokio::task::spawn_blocking(move || links::sweep(&data, started));
     tokio::spawn(backup::run(app.clone()));
     let store = app.clone();
     tokio::spawn(async move {

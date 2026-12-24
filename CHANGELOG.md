@@ -2,6 +2,15 @@
 
 This project follows [Semantic Versioning](https://semver.org/).
 
+## [Unreleased]
+
+### Added
+
+- Upload requests: links through which people without an account add files to a folder, with limits
+  on size and number, an end date and an optional password.
+- Notifications in the web app: shares, received files, storage limits, failed backups and changes
+  in watched folders.
+
 ## [0.3.0] - 2026-12-24
 
 ### Added

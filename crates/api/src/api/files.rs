@@ -382,7 +382,11 @@ pub async fn set_security(State(app): State<Shared>, auth: Auth, Json(f): Json<R
         Some(Level::Read) => could_write,
         Some(Level::Modify | Level::Full) => false,
     };
+    let new_access = !matches!(level, None | Some(Level::None)) && shares::nearest(&rules, principal, &path).is_none_or(|s| matches!(s.level(), Level::None));
     shares::set(&app, share.clone(), level).await?;
+    if new_access {
+        crate::notices::shared(&app, &auth.user.uid, &path, &f.kind, &f.name).await;
+    }
     if reduced {
         shares::kick_grant(&app, &share).await;
     }

@@ -1,13 +1,15 @@
 import { createContext, useContext, useEffect, useState, type ReactNode } from 'react';
 import {
-  Activity, AppWindow, ChartLine, Database, DatabaseBackup, FolderClosed, FolderTree, Gauge, Globe, HardDrive, KeyRound, LogOut, Menu as MenuIcon,
+  Activity, AppWindow, Bell, ChartLine, Database, DatabaseBackup, FolderClosed, FolderTree, Gauge, Globe, HardDrive, KeyRound, LogOut, Menu as MenuIcon,
   ScrollText, Search as SearchIcon, Server, Share2, ShieldCheck, Users, UsersRound,
 } from 'lucide-react';
 import { api, setCsrf, whenSignedOut } from './api';
 import { navigate, usePath } from './router';
 import { Avatar, useLoad } from './ui';
-import type { Me, MyFolder } from './types';
+import type { Me, MyFolder, Notices } from './types';
 import { PublicLink } from './pages/PublicLink';
+import { UploadRequest } from './pages/UploadRequest';
+import { Notifications, NOTICES_READ } from './pages/Notifications';
 import { Monitor } from './pages/Monitor';
 import { Storage, Usage } from './pages/Storage';
 import { Login } from './pages/Login';
@@ -36,7 +38,9 @@ export const useMe = () => useContext(MeContext);
 
 export function App() {
   // A link works without an account, so it never asks who is there.
-  return location.pathname.startsWith('/s/') ? <PublicLink token={location.pathname.slice(3)} /> : <SignedIn />;
+  if (location.pathname.startsWith('/s/')) return <PublicLink token={location.pathname.slice(3)} />;
+  if (location.pathname.startsWith('/u/')) return <UploadRequest token={location.pathname.slice(3)} />;
+  return <SignedIn />;
 }
 
 function SignedIn() {
@@ -70,7 +74,9 @@ function Shell({ path, onSignOut }: { path: string; onSignOut: () => void }) {
     ['/shared', 'Shared with me', <Share2 />],
     ['/files/groups', 'Group folders', <UsersRound />],
     ['/apps', 'Apps', <AppWindow />],
+    ['/notifications', 'Notifications', <Bell />],
   ];
+  const unread = useUnread(path);
   const admin: NavItem[] = [
     ['/admin', 'Overview', <Gauge />],
     ['/admin/monitor', 'Performance', <ChartLine />],
@@ -91,7 +97,7 @@ function Shell({ path, onSignOut }: { path: string; onSignOut: () => void }) {
 
   const link = ([to, label, icon]: NavItem) => (
     <a key={to} href={to} className={to === active ? 'on' : ''} aria-current={to === active ? 'page' : undefined}
-      onClick={e => { if (e.metaKey || e.ctrlKey) return; e.preventDefault(); navigate(to); }}>{icon}{label}</a>
+      onClick={e => { if (e.metaKey || e.ctrlKey) return; e.preventDefault(); navigate(to); }}>{icon}{label}{to === '/notifications' && unread > 0 && <span className="count" aria-label={`${unread} unread`}>{unread}</span>}</a>
   );
 
   let page: ReactNode;
@@ -100,6 +106,7 @@ function Shell({ path, onSignOut }: { path: string; onSignOut: () => void }) {
   else if (path === '/search') page = <Search />;
   else if (path === '/shared') page = <Shared />;
   else if (path === '/apps') page = <Portal />;
+  else if (path === '/notifications') page = <Notifications />;
   else if (path === '/account') page = <Account />;
   else if (me.admin && ADMIN_PAGES[path]) page = ADMIN_PAGES[path]();
   else page = <div className="page"><div className="empty"><Server size={28} /><h3>Page not found</h3></div></div>;
@@ -124,6 +131,19 @@ function Shell({ path, onSignOut }: { path: string; onSignOut: () => void }) {
       <main onClick={() => open && setOpen(false)}>{page}</main>
     </div>
   );
+}
+
+/** How many notifications are unread; asked again now and then while the page is in view. */
+function useUnread(path: string) {
+  const [unread, setUnread] = useState(0);
+  useEffect(() => {
+    const ask = () => { if (!document.hidden) api<Notices>('GET', '/notices').then(n => setUnread(n.unread), () => {}); };
+    ask();
+    const timer = setInterval(ask, 30_000);
+    window.addEventListener(NOTICES_READ, ask);
+    return () => { clearInterval(timer); window.removeEventListener(NOTICES_READ, ask); };
+  }, [path]);
+  return unread;
 }
 
 /** The user's own folder, in the sidebar. */

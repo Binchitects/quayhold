@@ -57,6 +57,7 @@ export function mock(method: string, path: string, _body: unknown, query?: Recor
     if (signedOut) throw new Error('signed out');
     return { uid: 'admin', name: 'Administrator', admin: true, mustChange: false, csrf: 'x', server: '192.168.1.10', domain: 'quayhold.home.arpa', minLength: 10, complexity: false, twoFactor: false, mustEnrol: false };
   }
+  if (path === '/links') return { enabled: true, maxDays: 30, links: [{ id: 'a1', path: 'homes/amelia', by: 'amelia', created: 1798000000, expires: 1798600000, downloads: 0, protected: true, dir: true, url: '/u/demo', upload: { title: 'Signed contracts', files: 3, bytes: 4200000, maxFiles: 50 } }] };
   if (path === '/fs') {
     const p = String(query?.path ?? '');
     return { path: p, entries: listings[p] ?? [], canWrite: p !== '', canManage: p !== '', smb: p ? `\\\\192.168.1.10\\users\\${p.replace('homes/', '').replaceAll('/', '\\')}` : null } satisfies Listing;
@@ -68,6 +69,11 @@ export function mock(method: string, path: string, _body: unknown, query?: Recor
     ];
     return path === '/apps' ? apps : { apps, domain: 'quayhold.home.arpa', issuer: 'https://quayhold.home.arpa/api/oidc' };
   }
+  if (path === '/notices') return { unread: 2, watches: ['groups/design'], items: [
+    { id: 3, at: 1798100000, text: '3 files received for “Signed contracts”', link: '/files/homes/amelia', read: false },
+    { id: 2, at: 1798000000, text: 'jonas shared “Budget 2027” with you', link: '/shared', read: false },
+    { id: 1, at: 1797900000, text: 'Files in “groups/design”: 2 added', link: '/files/groups/design', read: true }] };
+  if (path.endsWith('/request')) return { title: 'Signed contracts', by: 'amelia', expires: 1798600000, maxFile: 1073741824, filesLeft: 47, bytesLeft: 5368709120 };
   if (path === '/search') return { more: false, indexing: false, results: [
     { path: 'groups/design/Brand guide.docx', name: 'Brand guide.docx', dir: false, size: 48211, modified: now - 86400, snippet: [{ text: 'colours and type for the ', hit: false }, { text: 'quarterly', hit: true }, { text: ' report cover', hit: false }] },
     { path: 'homes/amelia/Quarterly', name: 'Quarterly', dir: true, size: 0, modified: now - 4e5, snippet: [] },
