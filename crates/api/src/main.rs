@@ -14,6 +14,7 @@ mod metrics;
 mod oidc;
 mod quota;
 mod seal;
+mod search;
 mod settings;
 mod shares;
 mod sso;
@@ -41,6 +42,7 @@ pub struct App {
     /// The port browsers use for HTTPS.
     pub https_port: u16,
     pub sso: sso::Sso,
+    pub search: search::Search,
     pub sessions: auth::Sessions,
     /// Serialises account, share and DNS changes.
     pub write_lock: tokio::sync::Mutex<()>,
@@ -173,6 +175,7 @@ fn routes() -> Router<Shared> {
         .route("/oidc/continue", post(crate::oidc::resume))
         .route("/oidc/token", post(crate::oidc::token))
         .route("/oidc/userinfo", get(crate::oidc::userinfo).post(crate::oidc::userinfo))
+        .route("/search", post(crate::search::search))
         .route("/principals", get(account::principals))
         .route("/shared", get(files::shared_with_me))
         .route("/storage", get(account::storage))
@@ -240,6 +243,7 @@ async fn main() -> Result<()> {
         smb_host: env("LAN_IP")?,
         https_port: env("HTTPS_PORT")?.parse()?,
         sso: Default::default(),
+        search: Default::default(),
         sessions: Default::default(),
         write_lock: Default::default(),
         settings: std::sync::RwLock::new(settings::Settings::load(&state)),
@@ -266,6 +270,7 @@ async fn main() -> Result<()> {
     tokio::spawn(quota::run(app.clone()));
     tokio::spawn(metrics::run(app.clone()));
     tokio::spawn(versions::run(app.clone()));
+    tokio::spawn(search::run(app.clone()));
     tokio::spawn(backup::run(app.clone()));
     let store = app.clone();
     tokio::spawn(async move {

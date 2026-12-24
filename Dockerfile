@@ -17,11 +17,11 @@ FROM scratch AS qhctl
 COPY --from=build /src/target/x86_64-unknown-linux-gnu/release/qhctl /qhctl
 
 FROM debian:trixie-slim AS api
-RUN apt-get update && apt-get install -y --no-install-recommends acl && rm -rf /var/lib/apt/lists/*
+RUN apt-get update && apt-get install -y --no-install-recommends acl poppler-utils && rm -rf /var/lib/apt/lists/*
 COPY --from=build /src/target/release/qh-api /usr/local/bin/qh-api
 COPY LICENSE THIRD-PARTY.md /usr/share/doc/quayhold/
 LABEL org.opencontainers.image.source="https://github.com/Binchitects/quayhold" \
-      org.opencontainers.image.licenses="MIT" \
+      org.opencontainers.image.licenses="MIT AND GPL-2.0-or-later AND (GPL-2.0-only OR GPL-3.0-only)" \
       org.opencontainers.image.description="Quayhold API"
 ENTRYPOINT ["qh-api"]
 

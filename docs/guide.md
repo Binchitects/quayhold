@@ -12,7 +12,7 @@ docker build --target qhctl --output bin .
 ./bin/qhctl bundle
 ```
 
-This writes **one file**, `dist/quayhold-installer-<version>` (about 160 MB), holding the
+This writes **one file**, `dist/quayhold-installer-<version>` (about 190 MB), holding the
 images, configuration and the installer itself. Its checksum is in `dist/SHA256SUMS`.
 The version comes from the `qh-ctl` crate (override with `VERSION=...`).
 
@@ -365,6 +365,28 @@ Signing out of Quayhold, or an administrator ending the session, ends proxy sign
 stops new OpenID Connect tokens. A tool that keeps its own session after OpenID Connect sign-in
 keeps it until that expires. Group changes and disabled accounts take effect within about ten
 seconds at the proxy.
+
+## Search
+
+**Search** looks in file names and in the text of files, and shows only what you may open: the
+same permissions as the web app and network drives, checked at the moment you search. Unsharing a
+file takes it out of the results at once.
+
+- Names match on any part (`port` finds `Report.docx`). Contents match on the beginning of words,
+  and every word you type has to be there. In contents, accents do not matter.
+- Text is read from plain text files of any extension, PDF, Word, Excel, PowerPoint and
+  OpenDocument files. Excel is searched for its text, not its numbers. Scanned PDFs have no text to
+  find. Languages written without spaces between words match poorly.
+- Files over 25 MB are found by name only, and only the first megabyte of text in a file is kept.
+- New and changed files appear after a short while (seconds on a small server, longer with many
+  files).
+- From a folder's search box, press Enter to search that folder and everything below it.
+- An administrator's search can reach other people's personal folders; that is recorded in the
+  event viewer.
+
+The index holds the text of everyone's files. It stays on the server, readable only by it, is not
+part of backups, and is rebuilt from the files when missing. It stops taking new text while the
+disk is below the free-space limit used for versions.
 
 ## Developing and testing
 

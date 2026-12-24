@@ -7,6 +7,7 @@ connection needed once installed. One account opens the web app and the network 
 
 - **Accounts:** users, groups and organisational units in OpenLDAP, managed from the web.
 - **Files:** SMB 3 network drives and a web file manager that share one set of permissions.
+- **Search:** file names and contents, including PDF and office files, limited to what you may open.
 - **Sharing:** with people, groups, or by public link with an expiry date and password.
 - **Apps:** a portal for your team's own tools, each with a name, HTTPS and single sign-on (proxy or OpenID Connect).
 - **Safety:** version history, deleted-file recovery, and scheduled backups with encrypted copies.

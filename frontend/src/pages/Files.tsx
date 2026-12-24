@@ -98,7 +98,9 @@ export function Files({ path }: { path: string }) {
           </nav>
           <h1>{title}</h1>
         </div>
-        <div className="search"><Search size={16} /><input placeholder="Search this folder" value={filter} onChange={e => setFilter(e.target.value)} /></div>
+        <div className="search"><Search size={16} /><input placeholder="Search this folder" value={filter} onChange={e => setFilter(e.target.value)}
+          title="Press Enter to also search file contents and subfolders"
+          onKeyDown={e => e.key === 'Enter' && filter.trim().length >= 2 && navigate(`/search?${new URLSearchParams({ q: filter, in: path })}`)} /></div>
       </header>
 
       <div className="toolbar">

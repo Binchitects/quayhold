@@ -68,6 +68,10 @@ export function mock(method: string, path: string, _body: unknown, query?: Recor
     ];
     return path === '/apps' ? apps : { apps, domain: 'quayhold.home.arpa', issuer: 'https://quayhold.home.arpa/api/oidc' };
   }
+  if (path === '/search') return { more: false, indexing: false, results: [
+    { path: 'groups/design/Brand guide.docx', name: 'Brand guide.docx', dir: false, size: 48211, modified: now - 86400, snippet: [{ text: 'colours and type for the ', hit: false }, { text: 'quarterly', hit: true }, { text: ' report cover', hit: false }] },
+    { path: 'homes/amelia/Quarterly', name: 'Quarterly', dir: true, size: 0, modified: now - 4e5, snippet: [] },
+  ] };
   if (path === '/fs/security') return { path: String(query?.path), isDir: true, canManage: true, owner: 'amelia', entries: aces } satisfies Security;
   if (path === '/principals') return [...directory.users.map(u => ({ kind: 'u', name: u.uid, display: u.name })), ...directory.groups.map(g => ({ kind: 'g', name: g.name, display: g.name }))];
   if (path === '/fs/effective') return { read: true, write: false, full: false, via: ['Jonas Becker: Read'] };

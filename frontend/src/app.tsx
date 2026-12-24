@@ -1,7 +1,7 @@
 import { createContext, useContext, useEffect, useState, type ReactNode } from 'react';
 import {
   Activity, AppWindow, ChartLine, Database, DatabaseBackup, FolderClosed, FolderTree, Gauge, Globe, HardDrive, KeyRound, LogOut, Menu as MenuIcon,
-  ScrollText, Server, Share2, ShieldCheck, Users, UsersRound,
+  ScrollText, Search as SearchIcon, Server, Share2, ShieldCheck, Users, UsersRound,
 } from 'lucide-react';
 import { api, setCsrf, whenSignedOut } from './api';
 import { navigate, usePath } from './router';
@@ -22,6 +22,7 @@ import { Events } from './pages/Events';
 import { Sessions } from './pages/Sessions';
 import { Dns } from './pages/Dns';
 import { Protection } from './pages/Protection';
+import { Search } from './pages/Search';
 import { MustEnrol } from './pages/TwoFactor';
 import { Apps, Handover, Portal } from './pages/Apps';
 
@@ -65,6 +66,7 @@ function Shell({ path, onSignOut }: { path: string; onSignOut: () => void }) {
 
   const files: NavItem[] = [
     [`/files/homes/${me.uid}`, 'My files', <FolderClosed />],
+    ['/search', 'Search', <SearchIcon />],
     ['/shared', 'Shared with me', <Share2 />],
     ['/files/groups', 'Group folders', <UsersRound />],
     ['/apps', 'Apps', <AppWindow />],
@@ -95,6 +97,7 @@ function Shell({ path, onSignOut }: { path: string; onSignOut: () => void }) {
   let page: ReactNode;
   if (path === '/' || path === '/signin') page = <Files path={`homes/${me.uid}`} />;
   else if (path === '/files' || path.startsWith('/files/')) page = <Files path={decodeURIComponent(path.slice(7))} />;
+  else if (path === '/search') page = <Search />;
   else if (path === '/shared') page = <Shared />;
   else if (path === '/apps') page = <Portal />;
   else if (path === '/account') page = <Account />;

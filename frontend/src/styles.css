@@ -394,3 +394,18 @@ a.btn.primary { color: var(--on-brand); }
 .app-tile small { color: var(--ink-3); font-size: .8rem; }
 .app-letter { display: grid; place-items: center; width: 42px; height: 42px; border-radius: 12px; background: var(--gold-soft); color: var(--gold); font-weight: 600; font-size: 1.15rem; flex: none; }
 .picks { display: flex; flex-direction: column; gap: 10px; max-height: 220px; overflow: auto; padding-left: 2px; }
+
+/* ---------- search results ---------- */
+.search.grow { flex: 1; width: auto; max-width: none; }
+.search.grow input { width: 100%; }
+.page > p.muted { margin: 0 0 12px; }
+button.link { background: none; border: 0; padding: 0; font: inherit; color: var(--gold); cursor: pointer; text-decoration: underline; }
+.hit { display: flex; gap: 14px; align-items: flex-start; padding: 14px 18px; border-top: 1px solid var(--line); }
+.hit:first-child { border-top: 0; }
+.hit > svg { flex: none; margin-top: 2px; color: var(--gold); }
+.hit > div { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.hit a { color: var(--ink); font-weight: 550; text-decoration: none; }
+.hit a:hover { color: var(--gold); }
+.hit small { display: block; color: var(--ink-3); font-size: .78rem; margin-top: 2px; }
+.hit p { margin: 6px 0 0; color: var(--ink-2); font-size: .86rem; }
+.hit mark { background: var(--gold-soft); color: var(--gold); border-radius: 3px; }

@@ -26,7 +26,7 @@ pub struct PathQuery {
 }
 
 /// Runs a file operation as the signed-in user, or with full rights for a system administrator.
-pub(super) async fn act<T: Send + 'static>(auth: &Auth, f: impl FnOnce() -> Res<T> + Send + 'static) -> Res<T> {
+pub(crate) async fn act<T: Send + 'static>(auth: &Auth, f: impl FnOnce() -> Res<T> + Send + 'static) -> Res<T> {
     if auth.admin {
         tokio::task::spawn_blocking(f).await.map_err(anyhow::Error::from)?
     } else {
@@ -35,7 +35,7 @@ pub(super) async fn act<T: Send + 'static>(auth: &Auth, f: impl FnOnce() -> Res<
 }
 
 /// Records an administrator looking into someone else's personal folder.
-pub(super) fn note_admin_access(app: &App, auth: &Auth, what: &str, path: &str) {
+pub(crate) fn note_admin_access(app: &App, auth: &Auth, what: &str, path: &str) {
     if auth.admin && path.strip_prefix("homes/").is_some_and(|rest| rest.split('/').next() != Some(auth.user.uid.as_str())) {
         app.audit_as(auth, what, path);
     }

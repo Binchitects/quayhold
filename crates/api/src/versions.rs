@@ -178,7 +178,7 @@ fn every_index(app: &App) -> impl Iterator<Item = Index> {
 }
 
 /// Scratch files of editors and file managers, which nobody wants back.
-fn excluded(path: &str) -> bool {
+pub fn excluded(path: &str) -> bool {
     let name = path.rsplit('/').next().unwrap_or("").to_lowercase();
     name.starts_with("~$")
         || (name.starts_with('~') && name.ends_with(".tmp"))

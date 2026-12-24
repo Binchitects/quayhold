@@ -108,3 +108,5 @@ export type BackupContents = { folders: string[]; files: { name: string; size: n
 export interface PortalApp { id: string; name: string; description: string; address: string }
 export interface AppEntry extends PortalApp { upstream: string; url: string; protect: boolean; everyone: boolean; users: string[]; groups: string[]; redirectUris: string[] }
 export interface AppsAdmin { apps: AppEntry[]; domain: string; issuer: string }
+export interface SearchHit { path: string; name: string; dir: boolean; size: number; modified: number; snippet: { text: string; hit: boolean }[] }
+export interface SearchResults { results: SearchHit[]; more: boolean; indexing: boolean }

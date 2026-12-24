@@ -66,4 +66,5 @@ else:
     check("after: an app can be published", admin.api("POST", "/admin/apps", {"id": "probe", "name": "Probe", "upstream": "http://192.0.2.1:80", "protect": True, "everyone": True})[0] == 201)
     probe = lambda: cli("curl", "-s", "-o", "/dev/null", "-w", "%{http_code}", "--cacert", "/ca.crt", "--resolve", f"{name}:{WEB}:{HOST}", f"https://{name}:{WEB}/")[1]
     check("after: its route asks for sign-in", eventually(lambda: probe() == "302", 30), probe())
+    check("after: existing files can be searched by their contents", eventually(lambda: any(r["path"] == "homes/alice/proj/doc.txt" for r in bob.api("POST", "/search", {"q": "alice data"})[1]["results"]), 90), bob.api("POST", "/search", {"q": "alice data"}))
 finish()

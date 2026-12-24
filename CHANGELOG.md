@@ -2,6 +2,13 @@
 
 This project follows [Semantic Versioning](https://semver.org/).
 
+## [Unreleased]
+
+### Added
+
+- Search across file names and file contents (text, PDF, Word, Excel, PowerPoint, OpenDocument),
+  limited to what the person searching may open.
+
 ## [0.2.0] - 2026-12-24
 
 ### Added

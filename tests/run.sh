@@ -1,6 +1,6 @@
 #!/bin/sh
 # Installs the built installer into a throwaway stack on high ports and runs the end-to-end tests.
-# Usage: tests/run.sh [basics|features|limits|share|protect|twofactor|apps ...]   KEEP=1 leaves the last stack running.
+# Usage: tests/run.sh [basics|features|limits|share|protect|twofactor|apps|search ...]   KEEP=1 leaves the last stack running.
 set -e
 HERE=$(cd "$(dirname "$0")" && pwd)
 INSTALLER=${INSTALLER:-$(ls -v "$HERE"/../dist/quayhold-installer-* | grep -v '\.sha256$' | tail -1)}
@@ -16,7 +16,7 @@ remove() {
     [ -d "$STACK" ] && docker run --rm -v "$(dirname "$STACK"):/t" debian:trixie-slim rm -rf "/t/$(basename "$STACK")" >/dev/null 2>&1 || true
 }
 status=0
-for suite in ${@:-basics features limits share protect twofactor apps}; do
+for suite in ${@:-basics features limits share protect twofactor apps search}; do
     remove
     sh "$HERE/networks.sh" qh-e2e 201
     "$INSTALLER" install --prefix "$STACK" --project qh-e2e --no-service --yes --lan-ip 127.0.0.1 --bind-ip 127.0.0.1 \
