@@ -13,6 +13,7 @@ convenience and is not legal advice.
 | nss-pam-ldapd | Account lookups (`samba` image) | LGPL-2.1-or-later | https://arthurdejong.org/nss-pam-ldapd/ |
 | acl | Permissions (`samba`, `api` images) | GPL-2.0-or-later and LGPL-2.1-or-later | https://savannah.nongnu.org/projects/acl |
 | Poppler (`pdftotext`) | Text of PDFs for search (`api` image) | GPL-2.0-only or GPL-3.0-only | https://poppler.freedesktop.org/ |
+| ClamAV | Virus scanning (`scanner` image) | GPL-2.0-only | https://www.clamav.net/ |
 | Traefik | TLS and routing (`traefik:v3.8.0`) | MIT | https://github.com/traefik/traefik/tree/v3.8.0 |
 | Garage | Object store (`dxflrs/garage:v2.1.0`) | AGPL-3.0 | https://git.deuxfleurs.fr/Deuxfleurs/garage/src/tag/v2.1.0 |
 | Debian | Base of the Quayhold images | Various, per package | https://www.debian.org/distrib/packages |
@@ -20,6 +21,9 @@ convenience and is not legal advice.
 The licence text of every Debian package is in the image at `/usr/share/doc/<package>/copyright`.
 Debian publishes the matching source for each package at https://sources.debian.org/ and
 https://snapshot.debian.org/.
+
+ClamAV virus signatures are not part of this repository or its images. An installer built with files
+in `signatures/` carries them under the ClamAV project's own terms.
 
 `libqh_quota.so`, which is part of Quayhold and MIT licensed, is loaded into Samba's server process.
 

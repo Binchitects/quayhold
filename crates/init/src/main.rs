@@ -1,7 +1,9 @@
-//! Container entrypoint for the OpenLDAP and Samba services.
+//! Container entrypoint for the OpenLDAP, Samba and virus scanner services.
 mod dfree;
+mod infected;
 mod ldap;
 mod samba;
+mod scanner;
 
 use anyhow::{bail, Context, Result};
 
@@ -22,6 +24,10 @@ fn main() -> Result<()> {
         Some("ldap") => ldap::run(),
         Some("samba") => samba::run(),
         Some("dfree") => dfree::run(),
-        _ => bail!("usage: qh-init <ldap|samba|dfree>"),
+        Some("scanner") => scanner::run(),
+        Some("infected") => infected::run(),
+        Some("scanner-import") => scanner::import(),
+        Some("scanner-version") => scanner::daemon_version(),
+        _ => bail!("usage: qh-init <ldap|samba|dfree|scanner|scanner-import|scanner-version|infected>"),
     }
 }

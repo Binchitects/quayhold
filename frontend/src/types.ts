@@ -113,3 +113,5 @@ export interface AppEntry extends PortalApp { upstream: string; url: string; pro
 export interface AppsAdmin { apps: AppEntry[]; domain: string; issuer: string }
 export interface SearchHit { path: string; name: string; dir: boolean; size: number; modified: number; snippet: { text: string; hit: boolean }[] }
 export interface SearchResults { results: SearchHit[]; more: boolean; indexing: boolean }
+
+export interface AntivirusStatus { enabled: boolean; ready: boolean; engine: string; signatures: string | null; date: string | null; limit: number }

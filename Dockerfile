@@ -56,13 +56,28 @@ RUN rm -f /etc/dpkg/dpkg.cfg.d/docker \
 FROM samba-pkgs AS samba
 COPY --from=build /src/target/release/libqh_quota.so /usr/local/lib/libqh_quota.so
 # smbd reads the drive size correctly from a script, not from the binary run directly.
-RUN printf '#!/bin/sh\nexec /usr/local/bin/qh-init dfree "$@"\n' > /usr/local/bin/qh-dfree && chmod 755 /usr/local/bin/qh-dfree
+RUN printf '#!/bin/sh\nexec /usr/local/bin/qh-init dfree "$@"\n' > /usr/local/bin/qh-dfree && chmod 755 /usr/local/bin/qh-dfree \
+ && printf '#!/bin/sh\nexec /usr/local/bin/qh-init infected\n' > /usr/local/bin/qh-infected && chmod 755 /usr/local/bin/qh-infected
 COPY --from=build /src/target/release/qh-init /usr/local/bin/qh-init
 COPY LICENSE THIRD-PARTY.md /usr/share/doc/quayhold/
 LABEL org.opencontainers.image.source="https://github.com/Binchitects/quayhold" \
       org.opencontainers.image.licenses="MIT AND GPL-3.0-or-later" \
       org.opencontainers.image.description="Quayhold file server (Samba)"
 ENTRYPOINT ["qh-init", "samba"]
+
+# The virus scanner. ClamAV's signature files placed in signatures/ before the build are shipped with
+# it; without them it waits for `qhctl antivirus import`.
+FROM debian:trixie-slim AS scanner
+RUN apt-get update \
+ && DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends clamav clamav-daemon \
+ && rm -rf /var/lib/apt/lists/* /var/lib/clamav/*
+COPY signatures /usr/share/qh-signatures
+COPY --from=build /src/target/release/qh-init /usr/local/bin/qh-init
+COPY LICENSE THIRD-PARTY.md /usr/share/doc/quayhold/
+LABEL org.opencontainers.image.source="https://github.com/Binchitects/quayhold" \
+      org.opencontainers.image.licenses="MIT AND GPL-2.0-only" \
+      org.opencontainers.image.description="Quayhold virus scanner (ClamAV)"
+ENTRYPOINT ["qh-init", "scanner"]
 
 FROM debian:trixie-slim AS ldap
 RUN apt-get update \

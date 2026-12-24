@@ -28,7 +28,7 @@ jobs:
           ./bin/qhctl bundle
 
       - name: End-to-end tests
-        run: sh tests/run.sh basics features limits share protect twofactor apps search requests
+        run: sh tests/run.sh basics features limits share protect twofactor apps search requests antivirus
 
       - uses: actions/upload-artifact@v7
         with:
@@ -77,7 +77,7 @@ jobs:
       - name: Publish images
         run: |
           registry="ghcr.io/${GITHUB_REPOSITORY,,}"
-          for name in api web dns samba ldap; do
+          for name in api web dns samba ldap scanner; do
             for tag in "$VERSION" latest; do
               docker tag "quayhold/$name:$VERSION" "$registry/$name:$tag"
               docker push "$registry/$name:$tag"

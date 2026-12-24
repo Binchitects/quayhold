@@ -15,3 +15,5 @@ backup/
 # editors and tools
 *.swp
 .claude/
+signatures/*.cvd
+signatures/*.cld

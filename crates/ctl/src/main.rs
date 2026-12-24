@@ -30,6 +30,8 @@ Managing:
   config [show]                   show settings (passwords hidden)
   config set KEY=VALUE ...        change ports, addresses, DNS forwarder; applies and restarts
   renew                           issue a new server certificate from the existing CA
+  antivirus [status]              whether uploads are scanned, and with which signatures
+  antivirus import FOLDER         load newer main.cvd, daily.cvd and bytecode.cvd
 
 Building (source checkout):
   init --lan-ip IP [--domain D]   write .env and certificates
@@ -56,7 +58,7 @@ fn bundle() -> Result<()> {
     println!("Building quayhold {version}...");
     // Placeholders satisfy compose's required variables while building.
     let status = Command::new("docker")
-        .args(["compose", "-p", "quayhold-build", "build"])
+        .args(["compose", "-p", "quayhold-build", "--profile", "antivirus", "build"])
         .envs([("LDAP_BASE_DN", "x"), ("LDAP_ADMIN_PASSWORD", "x"), ("ADMIN_PASSWORD", "x"), ("LAN_IP", "127.0.0.1"), ("VERSION", version.as_str()), ("STORE_RPC_SECRET", "x"), ("STORE_ADMIN_TOKEN", "x"), ("STORE_KEY_ID", "x"), ("STORE_SECRET", "x"), ("BACKUP_KEY", "x")])
         .status()?;
     ensure!(status.success(), "docker compose build failed");
@@ -65,7 +67,7 @@ fn bundle() -> Result<()> {
     let _ = std::fs::remove_dir_all(stage);
     std::fs::create_dir_all(stage.join("traefik"))?;
     std::fs::create_dir_all(stage.join("store"))?;
-    let refs: Vec<String> = ["ldap", "samba", "api", "web", "dns"].iter().map(|s| format!("quayhold/{s}:{version}")).chain(THIRD_PARTY.map(String::from)).collect();
+    let refs: Vec<String> = ["ldap", "samba", "api", "web", "dns", "scanner"].iter().map(|s| format!("quayhold/{s}:{version}")).chain(THIRD_PARTY.map(String::from)).collect();
     for image in THIRD_PARTY {
         if env::image_id(image).is_none() {
             env::docker_ok(&["pull", image])?;
@@ -132,6 +134,7 @@ fn run() -> Result<()> {
         Some("logs") => manage::logs(&root, rest),
         Some("config") => manage::config(&root, rest),
         Some("renew") => manage::renew(&root, true),
+        Some("antivirus") => manage::antivirus(&root, rest),
         Some("init") => setup::init(&root, &Flags::parse(rest, &["lan-ip", "domain", "project", "http-port", "https-port", "ldaps-port", "dot-port", "smb-port", "dns-port", "bind-ip"], &[])?),
         Some("bundle") => bundle(),
         Some("help" | "--help" | "-h") => {

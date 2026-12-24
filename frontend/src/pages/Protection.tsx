@@ -1,7 +1,7 @@
 import { useEffect, useState, type ReactNode } from 'react';
-import { AlertTriangle, ArchiveRestore, ChevronRight, DatabaseBackup, File as FileIcon, Folder, HardDrive, History, Play, Trash2 } from 'lucide-react';
+import { AlertTriangle, ArchiveRestore, ChevronRight, DatabaseBackup, File as FileIcon, Folder, HardDrive, History, Play, ShieldCheck, Trash2 } from 'lucide-react';
 import { api } from '../api';
-import type { BackupContents, BackupInfo, BackupStatus, VersionConfig, VersionStatus } from '../types';
+import type { AntivirusStatus, BackupContents, BackupInfo, BackupStatus, VersionConfig, VersionStatus } from '../types';
 import { CheckBox, Confirm, Dialog, Field, Loading, Tabs, useAction, useLoad } from '../ui';
 import { bytes, dateTime } from '../format';
 
@@ -46,7 +46,7 @@ function Save({ changed, onDiscard, onApply }: { changed: boolean; onDiscard: ()
   );
 }
 
-const TABS = ['Backups', 'Version history'];
+const TABS = ['Backups', 'Version history', 'Virus scanning'];
 
 export function Protection() {
   const [tab, setTab] = useState(TABS[0]);
@@ -54,8 +54,28 @@ export function Protection() {
     <div className="page">
       <header className="page-head"><div><div className="crumbs"><span>Administration</span></div><h1>Versions and backup</h1></div></header>
       <Tabs tabs={TABS} value={tab} onChange={setTab} />
-      {tab === 'Backups' ? <Backups /> : <Versions />}
+      {tab === 'Backups' ? <Backups /> : tab === 'Version history' ? <Versions /> : <Antivirus />}
     </div>
+  );
+}
+
+function Antivirus() {
+  const { data, error } = useLive<AntivirusStatus>('/admin/antivirus', 10);
+  if (!data) return <Loading error={error} />;
+  const state = !data.enabled ? 'Off' : data.ready ? 'Scanning' : 'Not ready';
+  return (
+    <>
+      {data.enabled && !data.ready && <div className="alert gap"><AlertTriangle size={17} />Uploads are refused until the scanner is ready. It takes a minute or two to start. Without virus signatures, import them with: qhctl antivirus import &lt;folder&gt;</div>}
+      <div className="stats">
+        <Tile icon={<ShieldCheck size={18} />} label="Virus scanning" value={state} note={data.enabled ? data.engine || 'starting' : 'uploads are not scanned'} />
+        {data.ready && <Tile icon={<History size={18} />} label="Signatures" value={data.signatures ?? ''} note={data.date ?? ''} />}
+      </div>
+      <p className="muted" style={{ marginTop: 16 }}>
+        {data.enabled
+          ? `Web uploads, upload requests and files saved over the network drive are scanned. Files over ${bytes(data.limit)} are not scanned, and upload requests refuse them.`
+          : 'Turn it on from the server with: qhctl config set ANTIVIRUS=on. It needs about 3 GB of memory.'}
+      </p>
+    </>
   );
 }
 

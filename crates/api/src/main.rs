@@ -14,6 +14,7 @@ mod maintenance;
 mod metrics;
 mod oidc;
 mod quota;
+mod scan;
 mod seal;
 mod search;
 mod settings;
@@ -210,6 +211,7 @@ fn routes() -> Router<Shared> {
         .route("/versions/download", get(history::download))
         .route("/versions/restore", post(history::restore))
         .route("/versions/deleted", get(history::deleted))
+        .route("/admin/antivirus", get(api::admin::antivirus))
         .route("/admin/versions", get(history::status).put(history::set_config).delete(history::purge))
         .route("/admin/backups", get(history::backups).put(history::backup_config).post(history::backup_now))
         .route("/admin/backups/{id}", get(history::backup_contents).delete(history::backup_delete))
@@ -280,6 +282,7 @@ async fn main() -> Result<()> {
     tokio::spawn(versions::run(app.clone()));
     tokio::spawn(search::run(app.clone()));
     tokio::spawn(notices::run(app.clone()));
+    tokio::spawn(scan::run(app.clone()));
     let (data, started) = (app.data.clone(), std::time::SystemTime::now());
     tokio::task::spawn_blocking(move || links::sweep(&data, started));
     tokio::spawn(backup::run(app.clone()));

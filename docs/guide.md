@@ -59,7 +59,7 @@ qhctl config set HTTPS_PORT=8443 DNS_FORWARDER=10.0.0.2   # validates, applies, 
 
 `status` exits non-zero when anything is wrong, so it works in a monitoring script.
 `config set` accepts the ports, `BIND_IP`, `LAN_IP` (also issues a new certificate),
-`DNS_FORWARDER`, `NETBIOS_NAME`, `WORKGROUP` and `BACKUP_DIR` (an existing folder, full path). `DOMAIN` cannot be changed after installation.
+`DNS_FORWARDER`, `NETBIOS_NAME`, `WORKGROUP`, `ANTIVIRUS` (see [Virus scanning](#virus-scanning)) and `BACKUP_DIR` (an existing folder, full path). `DOMAIN` cannot be changed after installation.
 
 ## Upgrade
 
@@ -418,6 +418,34 @@ files to it. They see the title you typed and your name; not the folder, its nam
   been given access to, each with fewer than 50,000 items.
 
 Notifications stay inside the web app; nothing is sent by e-mail.
+
+## Virus scanning
+
+Scanning is off after installing. It needs about 3 GB of memory (4 GB is better) for ClamAV.
+
+```bash
+qhctl config set ANTIVIRUS=on      # or off
+qhctl antivirus                    # ready or not, and how old the signatures are
+qhctl antivirus import /media/usb  # main.cvd, daily.cvd and bytecode.cvd
+```
+
+The scanner has no network access and never downloads anything. Get the three signature files from
+the ClamAV project (<https://docs.clamav.net>, with their `cvdupdate` tool or `freshclam`), carry
+them over and import them. Only files signed by ClamAV and newer than the installed ones are taken.
+Until there are signatures, **uploads through the web are refused**. Signature files placed in
+`signatures/` before `qhctl bundle` are shipped inside the installer. New viruses appear daily, so
+import fresh files often.
+
+- **Web uploads and upload requests** are scanned before they are saved. An infected file is
+  refused; the sender of a request is told only that the scanner refused it. If the scanner cannot
+  be reached, the upload is refused.
+- **The network drive** is scanned after a file is written. An infected file is moved to
+  `/data/.quarantine`. Only root on the server and, if the `files$` share is on, administrators can
+  open it; there is no list or clean-up of it in the web app. If the scanner cannot be reached, the file is kept
+  unscanned.
+- The person concerned and the administrators are notified, and the audit log records it.
+- Files over 500 MB are not scanned. Upload requests refuse them while scanning is on.
+- Files that were on the server before scanning was turned on are not scanned.
 
 ## Developing and testing
 

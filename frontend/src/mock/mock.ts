@@ -69,6 +69,7 @@ export function mock(method: string, path: string, _body: unknown, query?: Recor
     ];
     return path === '/apps' ? apps : { apps, domain: 'quayhold.home.arpa', issuer: 'https://quayhold.home.arpa/api/oidc' };
   }
+  if (path === '/admin/antivirus') return { enabled: true, ready: true, engine: 'ClamAV 1.4.6', signatures: '28221', date: 'Thu Dec 24 09:25:00 2026', limit: 524288000 };
   if (path === '/notices') return { unread: 2, watches: ['groups/design'], items: [
     { id: 3, at: 1798100000, text: '3 files received for “Signed contracts”', link: '/files/homes/amelia', read: false },
     { id: 2, at: 1798000000, text: 'jonas shared “Budget 2027” with you', link: '/shared', read: false },

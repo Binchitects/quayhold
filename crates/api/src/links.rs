@@ -619,6 +619,10 @@ async fn receive(app: &Shared, token: &str, name: &str, headers: &HeaderMap, bod
     if crate::versions::paused(app, &crate::versions::config(app)?).is_some() {
         return Err(full());
     }
+    // A stranger's file is taken only if it can be looked at.
+    if crate::scan::enabled() && size > crate::scan::LIMIT {
+        return Err(Error(StatusCode::PAYLOAD_TOO_LARGE, format!("Files can be at most {} each.", crate::quota::human(crate::scan::LIMIT))));
+    }
     // Held before the first byte arrives, so uploads made at once cannot pass the limits together.
     {
         let mut arriving = app.link_gate.arriving.lock().unwrap_or_else(|e| e.into_inner());
@@ -658,6 +662,19 @@ async fn receive(app: &Shared, token: &str, name: &str, headers: &HeaderMap, bod
     }
     file.flush().await?;
     drop(file);
+
+    if crate::scan::enabled() {
+        if let crate::scan::Verdict::Infected(virus) = crate::scan::file(&app.data.join(&link.path).join(&temp)).await? {
+            app.record("anonymous", &client_ip(headers), "virus-found", &format!("{}/{name}: {virus} (request {} by {})", link.path, link.id, link.by), false);
+            let title = link.upload.as_ref().map_or("", |u| u.title.as_str());
+            let text = |n| match n {
+                1 => format!("A file sent to “{title}” was refused: a virus was found in it."),
+                n => format!("{n} files sent to “{title}” were refused: viruses were found in them."),
+            };
+            crate::scan::found(app, Some(&link.by), &format!("virus-request:{}", link.id), &format!("/files/{}", link.path), text).await;
+            return Err(Error(StatusCode::UNPROCESSABLE_ENTITY, "This file was refused by the virus scanner.".into()));
+        }
+    }
 
     // A request deleted or ended while the file was on its way takes nothing.
     resolve(app, token, true).await?;

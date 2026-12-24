@@ -149,10 +149,11 @@ fn validate(key: &str, value: &str) -> Result<()> {
             "{key} must be 1-15 letters, digits or hyphens"
         ),
         "BACKUP_KEY" => ensure!(value.len() == 64 && value.bytes().all(|b| b.is_ascii_hexdigit()), "BACKUP_KEY is the 64 hexadecimal digits shown by `qhctl backup-key`"),
+        "ANTIVIRUS" => ensure!(["on", "off"].contains(&value), "ANTIVIRUS is on or off"),
         "BACKUP_DIR" => ensure!(value.is_empty() || (value.starts_with('/') && !value.contains(':') && std::path::Path::new(value).is_dir()), "BACKUP_DIR must be an existing folder given as a full path, or empty for the default"),
         "DOMAIN" | "LDAP_BASE_DN" => bail!("{key} cannot be changed after installation: the directory is built on it. Reinstall to use another domain."),
         "ADMIN_USER" | "ADMIN_PASSWORD" | "LDAP_ADMIN_PASSWORD" | "VERSION" | "COMPOSE_PROJECT_NAME" => bail!("{key} cannot be changed with `config set`"),
-        _ => bail!("unknown setting {key}. Settings: HTTP_PORT HTTPS_PORT LDAPS_PORT DOT_PORT SMB_PORT DNS_PORT BIND_IP LAN_IP DNS_FORWARDER NETBIOS_NAME WORKGROUP BACKUP_DIR BACKUP_KEY"),
+        _ => bail!("unknown setting {key}. Settings: HTTP_PORT HTTPS_PORT LDAPS_PORT DOT_PORT SMB_PORT DNS_PORT BIND_IP LAN_IP DNS_FORWARDER NETBIOS_NAME WORKGROUP BACKUP_DIR BACKUP_KEY ANTIVIRUS"),
     }
     Ok(())
 }
@@ -205,6 +206,10 @@ pub fn config(root: &Root, args: &[String]) -> Result<()> {
             for (k, v) in &pairs {
                 env.set(k, v);
             }
+            if changed.contains(&"ANTIVIRUS") {
+                // The scanner is a compose profile, so that nothing of it runs while it is off.
+                env.set("COMPOSE_PROFILES", if env.get("ANTIVIRUS") == Some("on") { "antivirus" } else { "" });
+            }
             let backup = std::fs::read(root.p(".env"))?;
             write_atomic(&root.p(".env.before-config"), &backup, 0o600)?;
             env.save(root)?;
@@ -217,12 +222,56 @@ pub fn config(root: &Root, args: &[String]) -> Result<()> {
                 println!("Not applied. Run `qhctl restart` to apply.");
                 return Ok(());
             }
+            if changed.contains(&"ANTIVIRUS") && env.get("ANTIVIRUS") == Some("off") {
+                root.compose_ok(&["--profile", "antivirus", "rm", "--stop", "--force", "scanner"])?;
+            }
             root.compose_ok(&["up", "-d", "--no-build", "--remove-orphans", "--force-recreate"])?;
             ensure!(setup::wait_running(root, Duration::from_secs(120))?, "the stack did not become healthy; the previous settings are in .env.before-config");
             println!("Applied.");
             Ok(())
         }
         _ => bail!("usage: qhctl config [show] | qhctl config set KEY=VALUE ..."),
+    }
+}
+
+pub fn antivirus(root: &Root, args: &[String]) -> Result<()> {
+    let on = root.env()?.get("ANTIVIRUS") == Some("on");
+    match args.iter().map(String::as_str).collect::<Vec<_>>()[..] {
+        [] | ["status"] => {
+            if !on {
+                println!("Virus scanning is off. Turn it on with: qhctl config set ANTIVIRUS=on");
+                return Ok(());
+            }
+            let version = root.compose_out(&["exec", "-T", "scanner", "qh-init", "scanner-version"]).unwrap_or_default();
+            match version.trim().split('/').collect::<Vec<_>>()[..] {
+                [engine, signatures, date] => println!("Virus scanning is on: {engine}, signatures {signatures} from {date}."),
+                [engine] if engine.starts_with("ClamAV") => println!("Virus scanning is on: {engine}."),
+                _ => println!("Virus scanning is on but not ready, so uploads are refused. Without signatures, run: qhctl antivirus import <folder>"),
+            }
+            Ok(())
+        }
+        ["import", folder] => {
+            ensure!(on, "turn virus scanning on first: qhctl config set ANTIVIRUS=on");
+            let folder = std::fs::canonicalize(folder).with_context(|| format!("open {folder}"))?;
+            ensure!(folder.is_dir(), "give the folder that holds main.cvd, daily.cvd and bytecode.cvd");
+            root.compose_ok(&["exec", "-T", "scanner", "rm", "-rf", "/tmp/import"])?;
+            root.compose_ok(&["exec", "-T", "scanner", "mkdir", "/tmp/import"])?;
+            // Only the signature files: the folder may be a whole memory stick.
+            let mut found = 0;
+            for name in ["main.cvd", "daily.cvd", "bytecode.cvd"] {
+                let file = folder.join(name);
+                if file.is_file() {
+                    root.compose_ok(&["cp", &file.display().to_string(), &format!("scanner:/tmp/import/{name}")])?;
+                    found += 1;
+                }
+            }
+            ensure!(found > 0, "no main.cvd, daily.cvd or bytecode.cvd in {}", folder.display());
+            root.compose_ok(&["exec", "-T", "scanner", "qh-init", "scanner-import"])?;
+            root.compose_ok(&["restart", "scanner"])?;
+            println!("Loading the signatures takes a minute or two.");
+            Ok(())
+        }
+        _ => bail!("usage: qhctl antivirus [status] | qhctl antivirus import <folder>"),
     }
 }
 

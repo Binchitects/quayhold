@@ -49,12 +49,14 @@ services:
       LDAP_ADMIN_PASSWORD: ${LDAP_ADMIN_PASSWORD:?run qhctl init}
       NETBIOS_NAME: ${NETBIOS_NAME:-FILES}
       WORKGROUP: ${WORKGROUP:-QUAYHOLD}
+      ANTIVIRUS: ${ANTIVIRUS:-off}
     ports:
       - "${BIND_IP:-0.0.0.0}:${SMB_PORT:-445}:445"
     volumes:
       - data:/data
       - state:/state
       - samba-private:/var/lib/samba
+      - scan-sock:/run/qh-scan
     networks: [front, backend]
 
   web:
@@ -85,12 +87,14 @@ services:
       STORE_SECRET: ${STORE_SECRET:?run qhctl repair}
       BACKUP_DIR: /backup
       BACKUP_KEY: ${BACKUP_KEY:?run qhctl repair}
+      ANTIVIRUS: ${ANTIVIRUS:-off}
     volumes:
       # Where mirrored backups go: set BACKUP_DIR in .env to a folder on another disk.
       - ${BACKUP_DIR:-./backup}:/backup
       - data:/data
       - state:/state
       - dns:/dns
+      - scan-sock:/run/qh-scan
     networks: [backend]
 
   store:
@@ -119,6 +123,19 @@ services:
       - dns:/dns
     networks: [front, backend]
 
+  # Optional: `qhctl config set ANTIVIRUS=on`. Needs about 3 GB of memory and no network.
+  scanner:
+    <<: *service
+    profiles: [antivirus]
+    image: ${IMAGE_PREFIX:-quayhold}/scanner:${VERSION:-0.4.0}
+    build: { context: ., target: scanner }
+    network_mode: none
+    volumes:
+      # Scanned where they lie; nothing here is ever changed.
+      - data:/data:ro
+      - scan-sock:/run/qh-scan
+      - scan-db:/var/lib/clamav
+
 networks:
   front: {}
   backend:
@@ -132,3 +149,5 @@ volumes:
   dns: {}
   store-meta: {}
   store-data: {}
+  scan-sock: {}
+  scan-db: {}

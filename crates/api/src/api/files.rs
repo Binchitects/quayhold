@@ -172,6 +172,8 @@ pub async fn upload(State(app): State<Shared>, auth: Auth, Query(q): Query<Uploa
         while body.frame().await.is_some_and(|f| f.is_ok()) {}
         return Err(refused);
     }
+    // With a scanner, nothing reaches the folder before it has been looked at.
+    let staged = if crate::scan::enabled() { Some(screen(&app, &auth, &q, size, &mut body).await?) } else { None };
     if old > 0 {
         // Kept only if the user may overwrite it; reading it here grants nothing to anyone.
         crate::versions::keep_current(&app, &format!("{}/{}", q.path.trim_matches('/'), q.name)).await;
@@ -181,6 +183,22 @@ pub async fn upload(State(app): State<Shared>, auth: Auth, Query(q): Query<Uploa
     if new {
         fsops::give_to(&file, owner)?;
     }
+    match staged {
+        Some(staged) => {
+            let mut to = file;
+            tokio::task::spawn_blocking(move || std::io::copy(&mut std::fs::File::open(&staged.0)?, &mut to))
+                .await
+                .map_err(anyhow::Error::from)??;
+        }
+        None => receive(&mut body, file).await?,
+    }
+    app.rescan.notify_one();
+    note_admin_access(&app, &auth, "admin-upload", &q.path);
+    app.audit_as(&auth, "upload", &format!("{}/{}", q.path, q.name));
+    Ok(StatusCode::NO_CONTENT)
+}
+
+async fn receive(body: &mut Body, file: std::fs::File) -> Res<()> {
     let mut file = tokio::fs::File::from_std(file);
     while let Some(frame) = body.frame().await {
         let frame = frame.map_err(|_| Error::bad("The upload was interrupted."))?;
@@ -189,10 +207,30 @@ pub async fn upload(State(app): State<Shared>, auth: Auth, Query(q): Query<Uploa
         }
     }
     file.flush().await?;
-    app.rescan.notify_one();
-    note_admin_access(&app, &auth, "admin-upload", &q.path);
-    app.audit_as(&auth, "upload", &format!("{}/{}", q.path, q.name));
-    Ok(StatusCode::NO_CONTENT)
+    Ok(())
+}
+
+/// Takes the upload into staging and scans it there.
+async fn screen(app: &Shared, auth: &Auth, q: &UploadQuery, size: u64, body: &mut Body) -> Res<crate::scan::Staged> {
+    let (staged, file) = crate::scan::stage(&app.data)?;
+    receive(body, file).await?;
+    // Half a file must not replace a whole one.
+    if std::fs::metadata(&staged.0)?.len() != size {
+        return Err(Error::bad("The upload was interrupted."));
+    }
+    let at = format!("{}/{}", q.path.trim_matches('/'), q.name);
+    if size > crate::scan::LIMIT {
+        app.audit_as(auth, "upload-unscanned", &at);
+        return Ok(staged);
+    }
+    if let crate::scan::Verdict::Infected(virus) = crate::scan::file(&staged.0).await? {
+        app.record(&auth.user.uid, &auth.ip, "virus-found", &format!("{at}: {virus}"), false);
+        let folder = q.path.trim_matches('/');
+        let text = |_| format!("“{}” was not saved: a virus was found in it.", q.name);
+        crate::scan::found(app, Some(&auth.user.uid), &format!("virus:{at}"), &format!("/files/{folder}"), text).await;
+        return Err(Error(StatusCode::UNPROCESSABLE_ENTITY, format!("This file was not saved: it contains a virus ({virus}).")));
+    }
+    Ok(staged)
 }
 
 #[derive(Deserialize)]

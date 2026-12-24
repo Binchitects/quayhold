@@ -537,3 +537,13 @@ pub async fn set_folder_limit(State(app): State<Shared>, auth: Auth, Json(f): Js
     app.audit_as(&auth, "storage-limit", &format!("{path} {}", f.limit.map_or("default".into(), |l| format!("{} bytes, warning {}", l.limit, l.warn))));
     Ok(StatusCode::NO_CONTENT)
 }
+
+pub async fn antivirus(auth: Auth) -> Res<Json<Value>> {
+    auth.require_admin()?;
+    let enabled = crate::scan::enabled();
+    let version = if enabled { crate::scan::version().await } else { None };
+    // "ClamAV 1.4.6/28221/Thu Dec 24 09:25:00 2026"; the daemon only answers once signatures are loaded.
+    let mut parts = version.as_deref().unwrap_or("").split('/');
+    let (engine, signatures, date) = (parts.next().unwrap_or(""), parts.next(), parts.next());
+    Ok(Json(json!({ "enabled": enabled, "ready": version.is_some(), "engine": engine, "signatures": signatures, "date": date, "limit": crate::scan::LIMIT })))
+}

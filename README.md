@@ -10,6 +10,7 @@ connection needed once installed. One account opens the web app and the network 
 - **Upload requests:** a link through which people without an account send you files.
 - **Notifications:** what was shared with you, what arrived, and changes in folders you watch.
 - **Search:** file names and contents, including PDF and office files, limited to what you may open.
+- **Virus scanning:** optional ClamAV checks on web uploads, upload requests and the network drive.
 - **Sharing:** with people, groups, or by public link with an expiry date and password.
 - **Apps:** a portal for your team's own tools, each with a name, HTTPS and single sign-on (proxy or OpenID Connect).
 - **Safety:** version history, deleted-file recovery, and scheduled backups with encrypted copies.
@@ -53,5 +54,5 @@ development, so keep your own copy of anything important.
 ## License
 
 Quayhold's own code is released under the [MIT License](LICENSE). The installer and images also
-contain other software, including Samba (GPL), OpenLDAP, Traefik and Garage (AGPL), each under its
+contain other software, including Samba (GPL), OpenLDAP, ClamAV (GPL), Traefik and Garage (AGPL), each under its
 own licence. See [Third-party software](THIRD-PARTY.md).

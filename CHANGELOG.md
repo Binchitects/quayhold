@@ -2,6 +2,13 @@
 
 This project follows [Semantic Versioning](https://semver.org/).
 
+## [Unreleased]
+
+### Added
+
+- Optional virus scanning with ClamAV of web uploads, upload requests and files saved over the
+  network drive. Signatures are imported from files with `qhctl antivirus import`.
+
 ## [0.4.0] - 2026-12-24
 
 ### Added

@@ -6,11 +6,15 @@ use std::os::unix::fs::PermissionsExt;
 use std::process::{Command, Stdio};
 use std::time::Duration;
 
+/// Where Samba moves infected files; only root can look inside.
+const QUARANTINE: &str = "/data/.quarantine";
+
 /// Everything smb.conf depends on: environment plus the runtime files the web admin writes.
 struct Conf {
     base: String,
     netbios: String,
     workgroup: String,
+    antivirus: bool,
 }
 
 
@@ -40,7 +44,8 @@ pub fn run() -> Result<()> {
     let workgroup = env("WORKGROUP")?;
     let host = "ldap";
 
-    let conf = Conf { base: base.clone(), netbios, workgroup };
+    let antivirus = std::env::var("ANTIVIRUS").is_ok_and(|v| v == "on");
+    let conf = Conf { base: base.clone(), netbios, workgroup, antivirus };
     std::fs::write("/etc/samba/smb.conf", conf.render())?;
 
     write_private(
@@ -70,6 +75,14 @@ pub fn run() -> Result<()> {
     std::fs::create_dir_all("/data/shares")?;
     std::fs::set_permissions("/data/shares", std::fs::Permissions::from_mode(0o711))?;
     let _ = Command::new("setfacl").args(["-m", "g:10001:r-x", "/data/shares"]).status();
+
+    if antivirus {
+        std::fs::create_dir_all(QUARANTINE)?;
+        std::fs::set_permissions(QUARANTINE, std::fs::Permissions::from_mode(0o700))?;
+        // Findings are dropped here by processes running as the person who saved the file.
+        std::fs::create_dir_all(crate::infected::FOUND)?;
+        std::fs::set_permissions(crate::infected::FOUND, std::fs::Permissions::from_mode(0o1733))?;
+    }
 
     let mut pw = Command::new("smbpasswd")
         .args(["-s", "-W"])
@@ -181,6 +194,7 @@ impl Conf {
             "connect disconnect mkdirat unlinkat renameat create_file"
         };
         let everyone = crate::EVERYONE;
+        let objects = if self.antivirus { "full_audit virusfilter" } else { "full_audit" };
         let mut conf = format!(
             r#"[global]
   netbios name = {netbios}
@@ -215,7 +229,7 @@ impl Conf {
   disable spoolss = yes
 
   log level = 1
-  vfs objects = full_audit
+  vfs objects = {objects}
   full_audit:syslog = false
   full_audit:prefix = %u|%I|%S
   full_audit:success = {success}
@@ -245,6 +259,16 @@ impl Conf {
         );
         if plain(&hosts, "") {
             conf.push_str(&format!("  hosts allow = {hosts}\n"));
+        }
+        if self.antivirus {
+            // Files are scanned when a client has finished writing them; reading is not slowed down.
+            conf.push_str(&format!(
+                "  virusfilter:scanner = clamav\n  virusfilter:socket path = /run/qh-scan/clamd.sock\n\
+                 \x20 virusfilter:scan on open = no\n  virusfilter:scan on close = yes\n  virusfilter:max file size = {}\n\
+                 \x20 virusfilter:infected file action = quarantine\n  virusfilter:quarantine directory = {QUARANTINE}\n\
+                 \x20 virusfilter:block access on error = no\n  virusfilter:infected file command = /usr/local/bin/qh-infected\n",
+                500u64 << 20
+            ));
         }
         conf.push_str(
             r#"

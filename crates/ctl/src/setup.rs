@@ -20,7 +20,9 @@ pub const PORTS: [(&str, &str, &str); 6] = [
 ];
 
 /// Settings an upgrade or repair adds when an older `.env` lacks them.
-const DEFAULTS: [(&str, &str); 12] = [
+const DEFAULTS: [(&str, &str); 14] = [
+    ("ANTIVIRUS", "off"),
+    ("COMPOSE_PROFILES", ""),
     ("HTTP_PORT", "80"),
     ("HTTPS_PORT", "443"),
     ("LDAPS_PORT", "636"),
@@ -245,6 +247,8 @@ fn write_env(root: &Root, domain: &str, ip: IpAddr, flags: &Flags, project: &str
          LDAPS_PORT={}\nDOT_PORT={}\nSMB_PORT={}\nDNS_PORT={}\n\
          # Leave empty on an isolated network\nDNS_FORWARDER=\n\
          COMPOSE_PROJECT_NAME={project}\nVERSION={version}\n\
+         # Virus scanning of uploads (needs about 3 GB of memory): qhctl config set ANTIVIRUS=on\n\
+         ANTIVIRUS=off\nCOMPOSE_PROFILES=\n\
          # Internal object store for file versions and backups\n{}",
         base.join(","),
         secret(),
@@ -709,7 +713,7 @@ pub fn uninstall(root: &Root, flags: &Flags) -> Result<()> {
     if std::fs::read_link(&link).ok().as_deref() == Some(root.p("bin/qhctl").as_path()) {
         let _ = std::fs::remove_file(&link);
     }
-    let args: &[&str] = if purge { &["down", "--volumes", "--remove-orphans"] } else { &["down", "--remove-orphans"] };
+    let args: &[&str] = if purge { &["--profile", "*", "down", "--volumes", "--remove-orphans"] } else { &["--profile", "*", "down", "--remove-orphans"] };
     let _ = root.compose(args);
     if purge {
         if let Ok(m) = Manifest::load(&root.0) {
