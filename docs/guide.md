@@ -22,7 +22,7 @@ The host needs Docker Engine with the Compose plugin, and systemd for the boot s
 Docker itself is not included. Copy the installer file over and, as root:
 
 ```bash
-sudo ./quayhold-installer-0.3.0 install --lan-ip 192.168.1.10
+sudo ./quayhold-installer-0.4.0 install --lan-ip 192.168.1.10
 ```
 
 `--lan-ip` is optional (it is detected). This unpacks and checks the payload, loads the
@@ -66,7 +66,7 @@ qhctl config set HTTPS_PORT=8443 DNS_FORWARDER=10.0.0.2   # validates, applies, 
 Copy a newer installer file over and run it:
 
 ```bash
-sudo ./quayhold-installer-0.3.0 upgrade
+sudo ./quayhold-installer-0.4.0 upgrade
 ```
 
 Settings, passwords, certificates, the CA and all data are kept. The settings are saved to
@@ -87,7 +87,7 @@ re-issues a missing or mismatched server certificate from the CA, reloads missin
 from `/opt/quayhold/payload`, and starts stopped services. If `.env` or the CA is missing it
 stops and tells you: those hold the secrets for existing data and are never regenerated;
 restore them from your backup. To repair a damaged `payload/` as well, run the installer file
-of the same version: `sudo ./quayhold-installer-0.3.0 repair`.
+of the same version: `sudo ./quayhold-installer-0.4.0 repair`.
 
 ## Uninstall
 
