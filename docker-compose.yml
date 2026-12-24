@@ -28,7 +28,7 @@ services:
 
   ldap:
     <<: *service
-    image: ${IMAGE_PREFIX:-quayhold}/ldap:${VERSION:-0.2.0}
+    image: ${IMAGE_PREFIX:-quayhold}/ldap:${VERSION:-0.3.0}
     build: { context: ., target: ldap }
     environment:
       LDAP_BASE_DN: ${LDAP_BASE_DN:?run qhctl init}
@@ -40,7 +40,7 @@ services:
 
   samba:
     <<: *service
-    image: ${IMAGE_PREFIX:-quayhold}/samba:${VERSION:-0.2.0}
+    image: ${IMAGE_PREFIX:-quayhold}/samba:${VERSION:-0.3.0}
     build: { context: ., target: samba }
     hostname: files
     depends_on: [ldap]
@@ -59,14 +59,14 @@ services:
 
   web:
     <<: *service
-    image: ${IMAGE_PREFIX:-quayhold}/web:${VERSION:-0.2.0}
+    image: ${IMAGE_PREFIX:-quayhold}/web:${VERSION:-0.3.0}
     build: { context: ., target: web }
     read_only: true
     networks: [backend]
 
   api:
     <<: *service
-    image: ${IMAGE_PREFIX:-quayhold}/api:${VERSION:-0.2.0}
+    image: ${IMAGE_PREFIX:-quayhold}/api:${VERSION:-0.3.0}
     build: { context: ., target: api }
     depends_on: [ldap, samba, store]
     environment:
@@ -108,7 +108,7 @@ services:
 
   dns:
     <<: *service
-    image: ${IMAGE_PREFIX:-quayhold}/dns:${VERSION:-0.2.0}
+    image: ${IMAGE_PREFIX:-quayhold}/dns:${VERSION:-0.3.0}
     build: { context: ., target: dns }
     environment:
       DNS_FORWARDER: ${DNS_FORWARDER:-}

@@ -25,11 +25,11 @@ sha256sum -c SHA256SUMS
 ```
 
 ```bash
-chmod +x quayhold-installer-0.2.0
+chmod +x quayhold-installer-0.3.0
 ```
 
 ```bash
-sudo ./quayhold-installer-0.2.0 install
+sudo ./quayhold-installer-0.3.0 install
 ```
 
 The installer carries every image, so the server needs no internet access. It prints the web
@@ -45,7 +45,7 @@ Container images are also published to `ghcr.io/binchitects/quayhold/`.
 
 ## Status
 
-Quayhold 0.2.0 is an early release. It has end-to-end tests, but little use outside its own
+Quayhold 0.3.0 is an early release. It has end-to-end tests, but little use outside its own
 development, so keep your own copy of anything important.
 
 ## License
