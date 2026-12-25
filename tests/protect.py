@@ -294,16 +294,16 @@ kept = f"{STACK}-mirror"
 
 
 def as_root(script):
-    subprocess.run(["docker", "run", "--rm", "-v", "/tmp:/t", "debian:trixie-slim", "sh", "-c", script], check=True, capture_output=True)
+    subprocess.run(["docker", "run", "--rm", "-v", f"{os.path.dirname(STACK)}:/t", "debian:trixie-slim", "sh", "-c", script], check=True, capture_output=True)
 
 
-as_root(f"rm -rf /t/{kept[5:]} && cp -a /t/{STACK[5:]}/backup /t/{kept[5:]} && rm -rf /t/{STACK[5:]}/backup")
+as_root(f"rm -rf /t/{os.path.basename(kept)} && cp -a /t/{os.path.basename(STACK)}/backup /t/{os.path.basename(kept)} && rm -rf /t/{os.path.basename(STACK)}/backup")
 installer = os.environ["INSTALLER"]
 p = subprocess.run([f"{STACK}/bin/qhctl", "--root", STACK, "backup-key"], capture_output=True, text=True)
 RECOVERY_KEY = p.stdout.strip()
 check("the recovery key can be shown", p.returncode == 0 and len(RECOVERY_KEY) == 64, p.stderr)
-p = subprocess.run(["docker", "run", "--rm", "-v", "/tmp:/t", "debian:trixie-slim", "sh", "-c",
-                    f"cd /t/{kept[5:]} && grep -rlE 'userPassword|sambaNTPassword|alice data' . | head; find . -type f | wc -l; head -qc4 backups/*.json"], capture_output=True, text=True)
+p = subprocess.run(["docker", "run", "--rm", "-v", f"{os.path.dirname(STACK)}:/t", "debian:trixie-slim", "sh", "-c",
+                    f"cd /t/{os.path.basename(kept)} && grep -rlE 'userPassword|sambaNTPassword|alice data' . | head; find . -type f | wc -l; head -qc4 backups/*.json"], capture_output=True, text=True)
 lines = p.stdout.split()
 check("nothing readable in the backup folder", len(lines) == 2 and int(lines[0]) > 1000 and set(lines[1].split("QHE1")) == {""}, p.stdout[:500])
 subprocess.run([f"{STACK}/bin/qhctl", "--root", STACK, "uninstall", "--purge", "--yes"], check=True, capture_output=True)
@@ -349,5 +349,5 @@ p = subprocess.run([f"{STACK}/bin/qhctl", "--root", STACK, "config", "set", f"BA
 admin = Web()
 check("a backup folder on the same disk is flagged", p.returncode == 0 and eventually(lambda: admin.login(env["ADMIN_USER"], FIRST_ADMIN), 60) and admin.get("/admin/backups")[1]["mirrorSameDisk"], (p.stdout + p.stderr, admin.get("/admin/backups")))
 os.rmdir(disk)
-as_root(f"rm -rf /t/{kept[5:]}")
+as_root(f"rm -rf /t/{os.path.basename(kept)}")
 finish()

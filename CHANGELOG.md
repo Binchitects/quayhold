@@ -2,6 +2,14 @@
 
 This project follows [Semantic Versioning](https://semver.org/).
 
+## [Unreleased]
+
+### Fixed
+
+- A web upload into a folder the user may not write to is now refused as not allowed before
+  anything else happens. With virus scanning on, such an upload was still scanned, and an infected
+  one sent administrators a virus notice for a file that could never have been saved.
+
 ## [0.5.0] - 2026-12-25
 
 ### Added

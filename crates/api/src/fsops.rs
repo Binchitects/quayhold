@@ -150,6 +150,22 @@ pub fn create(data: &Path, parent: &str, name: &str) -> Res<(std::fs::File, u32,
     }
 }
 
+/// Refuses, without changing anything, when `create` would not be allowed. Must run as the user.
+pub fn may_create(data: &Path, parent: &str, name: &str) -> Res<()> {
+    let parent = inside(parent)?;
+    let path = format!("{parent}/{}", valid_entry_name(name)?);
+    let root = root(data)?;
+    match root.open_with(&path, OpenOptions::new().write(true)) {
+        Ok(_) => Ok(()),
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
+            let need = rustix::fs::Access::WRITE_OK | rustix::fs::Access::EXEC_OK;
+            rustix::fs::accessat(&root, parent.as_str(), need, rustix::fs::AtFlags::EACCESS).map_err(std::io::Error::from)?;
+            Ok(())
+        }
+        Err(e) => Err(e.into()),
+    }
+}
+
 /// The size of the file an upload would replace; 0 when it is new.
 pub fn size_of(data: &Path, parent: &str, name: &str) -> Res<u64> {
     let path = format!("{}/{}", inside(parent)?, valid_entry_name(name)?);

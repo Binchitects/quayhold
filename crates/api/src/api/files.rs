@@ -166,16 +166,26 @@ pub async fn upload(State(app): State<Shared>, auth: Auth, Query(q): Query<Uploa
         .and_then(|v| v.to_str().ok()?.parse().ok())
         .ok_or(Error(StatusCode::LENGTH_REQUIRED, "The size of the upload is missing.".into()))?;
     let (data, p, n) = (app.data.clone(), q.path.clone(), q.name.clone());
-    let old = act(&auth, move || fsops::size_of(&data, &p, &n)).await?;
-    if let Err(refused) = crate::quota::reserve(&app, &format!("{}/{}", q.path.trim_matches('/'), q.name), old, size) {
-        // Answering while the file is still on its way reaches the browser as a gateway error.
-        while body.frame().await.is_some_and(|f| f.is_ok()) {}
-        return Err(refused);
-    }
+    // Permission comes first: someone who may not write here must not get space booked, a version
+    // kept or a file scanned in their name.
+    let allowed = act(&auth, move || {
+        fsops::may_create(&data, &p, &n)?;
+        fsops::size_of(&data, &p, &n)
+    })
+    .await;
+    let booked = allowed.and_then(|old| crate::quota::reserve(&app, &format!("{}/{}", q.path.trim_matches('/'), q.name), old, size).map(|()| old));
+    let old = match booked {
+        Ok(old) => old,
+        Err(refused) => {
+            // Answering while the file is still on its way reaches the browser as a gateway error.
+            while body.frame().await.is_some_and(|f| f.is_ok()) {}
+            return Err(refused);
+        }
+    };
     // With a scanner, nothing reaches the folder before it has been looked at.
     let staged = if crate::scan::enabled() { Some(screen(&app, &auth, &q, size, &mut body).await?) } else { None };
     if old > 0 {
-        // Kept only if the user may overwrite it; reading it here grants nothing to anyone.
+        // The user may overwrite it, as checked above.
         crate::versions::keep_current(&app, &format!("{}/{}", q.path.trim_matches('/'), q.name)).await;
     }
     let (data, p, n) = (app.data.clone(), q.path.clone(), q.name.clone());

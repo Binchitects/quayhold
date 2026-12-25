@@ -66,6 +66,28 @@ check("an infected file does not replace a good one", alice.upload(H, "first.txt
 check("alice is told", eventually(lambda: told(alice, "was not saved") or None, 30))
 check("so are administrators", told(admin, "was not saved"))
 
+# ---------- people who may not write there ----------
+# They are turned away before the file is looked at, so it raises no alarm in anyone's name.
+check("create bob", add_user(admin, "bob", PW)[0] == 201)
+bob = Web()
+check("bob signs in", bob.login("bob", PW))
+
+def refused_quietly(name):
+    got = bob.upload(f"{H}/inbox", name, EICAR)
+    check(f"{name}: refused as not allowed", got == 403, got)
+    check(f"{name}: nothing is saved", not exists(f"{H}/inbox/{name}"))
+    check(f"{name}: nobody gets a virus notice", not eventually(lambda: told(admin, name) or told(bob, name) or None, 5))
+
+refused_quietly("stranger.com")
+alice.share(f"{H}/inbox", "u:bob", "read")
+check("bob can read the folder", bob.get("/fs", path=f"{H}/inbox")[0] == 200)
+refused_quietly("reader.com")
+check("a reader cannot overwrite either", alice.upload(f"{H}/inbox", "keep.txt", b"mine\n") == 204 and bob.upload(f"{H}/inbox", "keep.txt", EICAR) == 403 and alice.download(f"{H}/inbox/keep.txt")[1] == "mine\n")
+alice.share(f"{H}/inbox", "u:bob", "modify")
+check("someone who may write is still scanned", bob.upload(f"{H}/inbox", "writer.com", EICAR) == 422)
+alice.share(f"{H}/inbox", "u:bob", "remove")
+check("remove keep.txt", dx("api", f"rm /data/{H}/inbox/keep.txt")[0] == 0)
+
 # ---------- upload requests ----------
 rules = {"title": "Forms", "maxFileMb": 10, "maxFiles": 10, "maxTotalMb": 40}
 s, made = alice.api("POST", "/links", {"path": f"{H}/inbox", "upload": rules})
