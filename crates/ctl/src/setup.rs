@@ -196,7 +196,7 @@ fn load_images(dir: &Path, m: &Manifest) -> Result<()> {
     println!("Loading images (this takes a minute)...");
     docker_ok(&["load", "-i", &dir.join("images.tar").to_string_lossy()])?;
     for (r, id) in &m.images {
-        ensure!(image_id(r).as_deref() == Some(id.as_str()), "image {r} did not load as expected");
+        ensure!(image_matches(r, id), "image {r} did not load as expected");
     }
     Ok(())
 }
@@ -270,13 +270,22 @@ fn parse_domain(flags: &Flags) -> Result<String> {
     Ok(domain)
 }
 
+/// The Compose project name. Docker Compose accepts only lowercase names.
+fn parse_project(flags: &Flags) -> Result<String> {
+    let project = flags.get("project").unwrap_or(DEFAULT_PROJECT).to_lowercase();
+    let valid = project.starts_with(|c: char| c.is_ascii_alphanumeric()) && project.chars().all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '_');
+    ensure!(valid, "--project may hold only letters, digits, '-' and '_', and must start with a letter or digit");
+    Ok(project)
+}
+
 /// `qhctl init`: configuration and certificates only, for use from a source checkout.
 pub fn init(root: &Root, flags: &Flags) -> Result<()> {
     let ip: IpAddr = flags.get("lan-ip").context("--lan-ip is required")?.parse().context("invalid IP address")?;
     let domain = parse_domain(flags)?;
     ensure!(!root.p(".env").exists() && !root.p("certs/server.key").exists(), ".env or certs/ already exist; not overwriting");
+    let project = parse_project(flags)?;
     certs::create(root, &domain, ip)?;
-    write_env(root, &domain, ip, flags, flags.get("project").unwrap_or(DEFAULT_PROJECT), env!("CARGO_PKG_VERSION"))?;
+    write_env(root, &domain, ip, flags, &project, env!("CARGO_PKG_VERSION"))?;
     println!("Wrote .env and certs/.");
     println!("First sign-in: user 'admin', password is ADMIN_PASSWORD in .env (change it after signing in).");
     println!("Install certs/ca.crt as a trusted authority on client machines.");
@@ -306,7 +315,7 @@ pub fn install(root: &Root, flags: &Flags) -> Result<()> {
         None => detect_ip().context("could not detect this machine's address; pass --lan-ip <address>")?,
     };
     let domain = parse_domain(flags)?;
-    let project = flags.get("project").unwrap_or(DEFAULT_PROJECT).to_string();
+    let project = parse_project(flags)?;
     let service = !flags.has("no-service");
 
     let fresh = !root.0.exists() || std::fs::read_dir(&root.0).map(|mut d| d.next().is_none()).unwrap_or(false);
@@ -624,7 +633,7 @@ pub fn repair(root: &Root, flags: &Flags, apply: bool) -> Result<()> {
     }
 
     // Images.
-    let missing: Vec<&(String, String)> = wanted.images.iter().filter(|(n, id)| image_id(n).as_deref() != Some(id.as_str())).collect();
+    let missing: Vec<&(String, String)> = wanted.images.iter().filter(|(n, id)| !image_matches(n, id)).collect();
     if missing.is_empty() {
         r.ok("all images are loaded");
     } else {

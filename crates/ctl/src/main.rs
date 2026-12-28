@@ -84,7 +84,7 @@ fn bundle() -> Result<()> {
     for f in payload::FILES {
         std::fs::copy(f, stage.join(f)).with_context(|| format!("copy {f}"))?;
     }
-    let images = refs.iter().map(|r| Ok((r.clone(), env::image_id(r).with_context(|| format!("image {r} is missing"))?))).collect::<Result<Vec<_>>>()?;
+    let images = refs.iter().map(|r| Ok((r.clone(), env::image_fingerprint(r).with_context(|| format!("image {r} is missing"))?))).collect::<Result<Vec<_>>>()?;
     let files = ["images.tar"].into_iter().chain(payload::FILES).map(|f| Ok((payload::sha256_file(&stage.join(f))?, f.to_string()))).collect::<Result<Vec<_>>>()?;
     std::fs::write(stage.join("manifest.txt"), payload::Manifest { version: version.clone(), images, files }.render())?;
 

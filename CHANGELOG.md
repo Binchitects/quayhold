@@ -2,6 +2,16 @@
 
 This project follows [Semantic Versioning](https://semver.org/).
 
+## [0.5.2] - 2026-12-28
+
+### Fixed
+
+- Installing and upgrading no longer stop with "image quayhold/ldap did not load as expected".
+  The installer compared image IDs, which differ between Docker's two image stores. Every earlier
+  release fails this way on a machine whose store differs from the one that built it.
+- `--project` accepts capital letters and turns them into small ones, because Docker Compose
+  rejects them. A name Compose cannot use is refused before anything is installed.
+
 ## [0.5.1] - 2026-12-25
 
 ### Fixed

@@ -1,4 +1,5 @@
 //! The installation root, its `.env` file and calls into docker compose.
+use sha2::{Digest, Sha256};
 use anyhow::{bail, ensure, Context, Result};
 use std::io::Write;
 use std::os::unix::fs::{OpenOptionsExt, PermissionsExt};
@@ -144,6 +145,19 @@ pub fn docker_ok(args: &[&str]) -> Result<()> {
 
 pub fn image_id(reference: &str) -> Option<String> {
     docker_out(&["image", "inspect", "-f", "{{.Id}}", reference]).ok().filter(|s| !s.is_empty())
+}
+
+/// Identifies an image the same way on every Docker installation. `{{.Id}}` does not: the
+/// containerd image store reports the manifest digest, the classic store the config digest.
+pub fn image_fingerprint(reference: &str) -> Option<String> {
+    let layers = docker_out(&["image", "inspect", "-f", "{{json .RootFS.Layers}}", reference]).ok()?;
+    layers.starts_with("[\"sha256:").then(|| format!("layers:{:x}", Sha256::digest(layers.as_bytes())))
+}
+
+/// Whether the loaded image is the one a manifest names. Manifests written up to 0.5.1 hold IDs.
+pub fn image_matches(reference: &str, wanted: &str) -> bool {
+    let found = if wanted.starts_with("layers:") { image_fingerprint(reference) } else { image_id(reference) };
+    found.as_deref() == Some(wanted)
 }
 
 pub fn ensure_docker() -> Result<()> {
