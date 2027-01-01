@@ -606,7 +606,7 @@ async fn restore(app: &App, id: &str, under: Option<&str>) -> anyhow::Result<Str
             std::fs::write(app.dns.join("zone.tmp"), zone)?;
             std::fs::rename(app.dns.join("zone.tmp"), app.dns.join("zone.json"))?;
         }
-        crate::autogroups::sync(app).await.map_err(|e| anyhow::anyhow!(e.1))?;
+        crate::autogroups::adopt(app).await.map_err(|e| anyhow::anyhow!(e.1))?;
         // The backup may be from before the server's domain was changed.
         crate::api::admin::adopt_domain(app)?;
         *app.settings.write().unwrap_or_else(|e| e.into_inner()) = crate::settings::Settings::load(&app.state);

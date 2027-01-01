@@ -137,6 +137,21 @@ async fn remove(app: &App, name: &str) -> Res<()> {
     forget_group(app, name)
 }
 
+/// After a restore: a group made since the backup is still in the directory but its rule is not in
+/// the restored file. The prefix is the server's, so such a group gets its rule back.
+pub async fn adopt(app: &App) -> Res<()> {
+    let mut all = load(app)?;
+    let users: Vec<String> = app.dir.users().await?.into_iter().map(|u| u.uid).collect();
+    let groups = app.dir.groups().await?;
+    for (name, except) in wanted(&users, &groups, &all) {
+        if !all.contains_key(&name) && groups.iter().any(|g| g.cn == name) {
+            all.insert(name, except);
+        }
+    }
+    save(app, &all)?;
+    sync(app).await
+}
+
 /// Removes the server's own group for a user (`users`) or group that is about to be deleted.
 pub async fn retire(app: &App, subject: &str, users: bool) -> Res<()> {
     for (name, e) in load(app)? {

@@ -1,4 +1,5 @@
 """Automatic "everyone except …" groups, checked on the web and over SMB."""
+import subprocess, time
 from common import *
 
 PW = {u: f"Zq7-{u}-pass-1" for u in ("alice", "bob", "carol", "dave")}
@@ -77,6 +78,22 @@ check("one that leaves out a group and a person", s == 201, b)
 s, b = admin.api("DELETE", "/admin/groups/devs")
 check("the left-out group cannot be deleted", s == 400 and members("devs") is not None, (s, b))
 check("delete that one first", admin.ok("DELETE", f"/admin/groups/{both}"))
+
+# An SMB session that was open before the group was first given access must not be refused.
+time.sleep(3)
+ok, out = smb_ok("home", "alice", PW["alice"], "mkdir span; put /files/a.txt span/doc.txt")
+old = subprocess.Popen(["docker", "run", "--rm", "-i", "--network", "host", "qh-e2e-client", "smbclient", f"//{HOST}/users", "-p", str(SMBP),
+                        "-U", f"bob%{PW['bob']}"], stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
+old.stdin.write("ls\n")
+old.stdin.flush()
+time.sleep(4)
+s, b = auto(users=["alice", "admin"])
+check("a group made while bob is connected", s == 201, b)
+check("shared with it", alice.share("homes/alice/span", f"g:{b['name']}", "read")[0] == 204)
+time.sleep(8)
+heard = old.communicate("ls alice/span/*\nexit\n", timeout=30)[0]
+check("the open session is renewed, not refused", "ACCESS_DENIED" not in heard and ("doc.txt" in heard or "DISCONNECTED" in heard or "NT_STATUS_USER_SESSION_DELETED" in heard or "NT_STATUS_NETWORK_NAME_DELETED" in heard), heard)
+check("and a new one reads", smb_ok("users", "bob", PW["bob"], "cd alice/span; get doc.txt /files/span.txt")[0])
 s, b = admin.api("DELETE", f"/admin/groups/{no_devs}")
 check("the server's groups cannot be deleted by hand", s == 400 and members(no_devs) is not None, (s, b))
 check("the prefix is reserved", admin.api("POST", "/admin/groups", {"name": "everyone-except-zed"})[0] == 400)

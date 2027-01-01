@@ -165,6 +165,10 @@ pub fn within(path: &str, parent: &str) -> bool {
 /// The caller must hold `write_lock` and must have authorised the request.
 pub async fn set(app: &App, mut share: Share, level: Option<Level>) -> Res<()> {
     let mut shares = load(app)?;
+    // Automatic groups change without ending anyone's session while they give no access. Their
+    // members' open sessions may therefore not know of them yet when they are first used.
+    let first_for_group = share.kind == "g" && level.is_some() && !shares.iter().any(|s| s.kind == "g" && s.id == share.id);
+    let gid = share.id;
     shares.retain(|s| !(s.path == share.path && s.kind == share.kind && s.id == share.id));
     let top: String = share.path.split('/').take(2).collect::<Vec<_>>().join("/");
     if let Some(level) = level {
@@ -172,7 +176,14 @@ pub async fn set(app: &App, mut share: Share, level: Option<Level>) -> Res<()> {
         shares.push(share);
     }
     save(app, &shares)?;
-    apply(app, &top).await
+    apply(app, &top).await?;
+    if first_for_group {
+        let auto = crate::autogroups::load(app)?;
+        if let Some(g) = app.dir.groups().await?.into_iter().find(|g| g.gid == gid && auto.contains_key(&g.cn)) {
+            kick(app, &g.members);
+        }
+    }
+    Ok(())
 }
 
 /// Rebuilds one top-level folder from the access list. The caller must hold `write_lock`.

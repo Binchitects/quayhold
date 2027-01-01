@@ -72,10 +72,15 @@ rc, out = dx("api", f"grep -l '{OLD}' /state/* /dns/* 2>/dev/null; true")
 left = [l for l in out.split() if not l.endswith(("audit.jsonl", "web-audit.log", "smb-audit.log", "stats.json"))]
 check("no stored setting keeps the old name", not left, left)
 
+check("a user made after the backup", add_user(admin, "late", PW)[0] == 201)
 done = restore(admin, backup)
 check("restore a backup from before the change", done and not done["failed"], done)
 admin = admin_session()
 zone = admin.get("/admin/dns")[1]
 check("restored records follow the new domain", zone["domain"] == NEW and any(r["name"] == f"printer.{NEW}" for r in zone["records"]) and not any(OLD in r["name"] for r in zone["records"]), zone)
+groups = {g["name"]: g for g in admin.get("/admin/directory")[1]["groups"]}
+late = "late" in {u["uid"] for u in admin.get("/admin/directory")[1]["users"]}
+check("automatic groups stay managed after a restore", all(g["managed"] for n, g in groups.items() if n.startswith("everyone-except-"))
+      and late == ("everyone-except-late" in groups) and "late" not in groups.get("everyone-except-late", {"members": []})["members"], groups)
 check("restored app addresses too", admin.get("/admin/apps")[1]["apps"][0]["redirectUris"] == [f"https://wiki.{NEW}:{WEB}/back"])
 finish()
