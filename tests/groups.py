@@ -32,8 +32,23 @@ def reads(u, folder):
 
 
 no_carol = "everyone-except-carol"
+check("none is made unasked", not [g for g in admin.get("/admin/directory")[1]["groups"] if g["managed"]])
+
+
+def box(kind, name, on=True):
+    return admin.api("PUT", f"/admin/{kind}/{name}/except", {"on": on})
+
+
+for u in ("admin", "alice", "bob", "carol"):
+    check(f"switch on for {u}", box("users", u)[0] == 200)
+for g in ("devs", "admins"):
+    check(f"switch on for group {g}", box("groups", g)[0] == 200)
+check("not for the group of everyone", box("groups", "everyone")[0] == 400)
+check("not for someone unknown", box("users", "nobody-here")[0] == 400)
+check("switch one off", box("users", "admin", False)[0] == 200 and members("everyone-except-admin") is None)
+check("and on again", box("users", "admin")[0] == 200)
 check("every user has one", all(members(f"everyone-except-{u}") == {"admin", "alice", "bob", "carol"} - {u} for u in ("admin", "alice", "bob", "carol")))
-check("every group has one", members("everyone-except-devs") == {"admin", "alice", "bob", "carol"} and members("everyone-except-admins") == {"alice", "bob", "carol"})
+check("every switched-on group has one", members("everyone-except-devs") == {"admin", "alice", "bob", "carol"} and members("everyone-except-admins") == {"alice", "bob", "carol"})
 check("but not the group of everyone", members("everyone-except-everyone") is None)
 dn = f"ou=groups,{env['LDAP_BASE_DN']}"
 rc, out = cli("sh", "-c", f"LDAPTLS_CACERT=/ca.crt ldapsearch -LLL -H ldaps://{HOST}:{LDAPSP} -D uid=alice,ou=people,{env['LDAP_BASE_DN']} -w {PW['alice']} -b {dn} '(cn={no_carol})' memberUid")
@@ -79,6 +94,25 @@ s, b = admin.api("DELETE", "/admin/groups/devs")
 check("the left-out group cannot be deleted", s == 400 and members("devs") is not None, (s, b))
 check("delete that one first", admin.ok("DELETE", f"/admin/groups/{both}"))
 
+
+def mix(include=(), users=(), groups=()):
+    return admin.api("POST", "/admin/groups", {"name": "", "except": {"include": list(include), "users": list(users), "groups": list(groups)}})
+
+
+check("a second group", admin.ok("POST", "/admin/groups", {"name": "ops"}))
+check("fill both", admin.ok("PUT", "/admin/groups/devs/members", {"add": ["alice", "bob"]}) and admin.ok("PUT", "/admin/groups/ops/members", {"add": ["bob", "carol"]}))
+s, b = mix(include=["devs", "ops"])
+check("two groups together", s == 201 and b["name"] == "devs-ops" and members(b["name"]) == {"alice", "bob", "carol"}, b)
+s, b = mix(include=["devs", "ops"], users=["alice", "bob"])
+check("two groups except two people", s == 201 and members(b["name"]) == {"carol"}, b)
+rest = b["name"]
+check("it follows a membership change", admin.ok("PUT", "/admin/groups/ops/members", {"add": ["admin"]}) and members(rest) == {"admin", "carol"}, members(rest))
+check("one group alone is refused", mix(include=["devs"])[0] == 400)
+check("a group it is made from cannot be deleted", admin.api("DELETE", "/admin/groups/ops")[0] == 400)
+for name in (rest, "devs-ops"):
+    check(f"delete {name}", admin.ok("DELETE", f"/admin/groups/{name}"))
+check("then it can", admin.ok("DELETE", "/admin/groups/ops") and admin.ok("PUT", "/admin/groups/devs/members", {"remove": ["alice", "bob"]}))
+
 # An SMB session that was open before the group was first given access must not be refused.
 time.sleep(3)
 ok, out = smb_ok("home", "alice", PW["alice"], "mkdir span; put /files/a.txt span/doc.txt")
@@ -104,9 +138,9 @@ check("its automatic group and that access go with it", members(no_devs) is None
       and not any(r["name"] == no_devs for r in admin.get("/admin/shares")[1]["rules"]))
 check("delete the left-out user", admin.ok("DELETE", "/admin/users/carol"))
 check("their automatic group goes too", members(no_carol) is None)
-check("and returns with a new account of that name", add_user(admin, "carol", PW["carol"])[0] == 201 and "carol" not in members(no_carol), members(no_carol))
+check("and a new account of that name starts without one", add_user(admin, "carol", PW["carol"])[0] == 201 and members(no_carol) is None)
 long = "l" * 32
-check("the longest name works too", add_user(admin, long, PW["dave"])[0] == 201 and long not in members(f"everyone-except-{long}"))
+check("the longest name works too", add_user(admin, long, PW["dave"])[0] == 201 and box("users", long)[0] == 200 and long not in members(f"everyone-except-{long}"))
 alice = web("alice")
 check("share with the long one", alice.share("homes/alice/one", f"g:everyone-except-{long}", "read")[0] == 204)
 check("and its members read over SMB", eventually(lambda: reads("dave", "one") is True, 20), reads("dave", "one"))

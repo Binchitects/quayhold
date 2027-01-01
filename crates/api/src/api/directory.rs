@@ -396,6 +396,30 @@ pub async fn group_create(State(app): State<Shared>, auth: Auth, Json(f): Json<N
 }
 
 #[derive(Deserialize)]
+pub struct Switch {
+    on: bool,
+}
+
+/// The "everyone except" box in a user's or group's properties.
+async fn switch_except(app: &App, auth: &Auth, subject: &str, users: bool, on: bool) -> Res<Json<Value>> {
+    auth.require_admin()?;
+    let _guard = app.write_lock.lock().await;
+    let (name, changed) = crate::autogroups::set(app, subject, users, on).await?;
+    if changed {
+        app.audit_as(auth, if on { "group-create" } else { "group-delete" }, &name);
+    }
+    Ok(Json(json!({ "name": name })))
+}
+
+pub async fn user_except(State(app): State<Shared>, auth: Auth, Path(uid): Path<String>, Json(f): Json<Switch>) -> Res<Json<Value>> {
+    switch_except(&app, &auth, &uid, true, f.on).await
+}
+
+pub async fn group_except(State(app): State<Shared>, auth: Auth, Path(name): Path<String>, Json(f): Json<Switch>) -> Res<Json<Value>> {
+    switch_except(&app, &auth, &name, false, f.on).await
+}
+
+#[derive(Deserialize)]
 pub struct Description {
     description: String,
 }
@@ -583,11 +607,10 @@ pub async fn users_csv(State(app): State<Shared>, auth: Auth) -> Res<Response> {
     auth.require_admin()?;
     let settings = app.settings();
     let groups = app.dir.groups().await?;
-    let auto = crate::autogroups::load(&app)?;
     let mut out = String::from("user,name,email,phone,title,department,unit,state,groups,expires,last_sign_in\n");
     let time = |t: i64| chrono::DateTime::from_timestamp(t, 0).map(|d| d.format("%Y-%m-%d %H:%M").to_string()).unwrap_or_default();
     for u in app.dir.users().await? {
-        let gs: Vec<&str> = groups.iter().filter(|g| g.members.contains(&u.uid) && !auto.get(&g.cn).is_some_and(|e| crate::autogroups::standard(&g.cn, e))).map(|g| g.cn.as_str()).collect();
+        let gs: Vec<&str> = groups.iter().filter(|g| g.members.contains(&u.uid)).map(|g| g.cn.as_str()).collect();
         let cells = [
             u.uid.clone(), u.name.clone(), u.mail.clone(), u.phone.clone(), u.title.clone(), u.department.clone(),
             parent_of(&u.dn).to_string(), state_of(&u, &settings).to_string(), gs.join(" "),

@@ -236,6 +236,8 @@ fn routes() -> Router<Shared> {
         .route("/admin/groups", post(directory::group_create))
         .route("/admin/groups/{name}", patch(directory::group_update).delete(directory::group_delete))
         .route("/admin/groups/{name}/members", put(directory::group_members))
+        .route("/admin/users/{uid}/except", put(directory::user_except))
+        .route("/admin/groups/{name}/except", put(directory::group_except))
         .route("/admin/ous", post(directory::ou_create).patch(directory::ou_update).delete(directory::ou_delete))
 }
 

@@ -12,7 +12,7 @@ def groups():
 def consistent():
     u, g = people(), groups()
     bad = [n for n in u if g.get(f"everyone-except-{n}") != u - {n}]
-    bad += [n for n in g if n != "everyone" and not n.startswith(("everyone-except-", "except-")) and g.get(f"everyone-except-{n}") != u - g[n]]
+    bad += [n for n in g if n != "everyone" and not n.startswith(("everyone-except-", "except-")) and g.get(f"everyone-except-{n}", u - g[n]) != u - g[n]]
     extra = [n for n in g if n.startswith("everyone-except-") and n[16:] not in u and n[16:] not in g]
     return not bad and not extra, (bad[:5], extra[:5])
 for i in range(G):
@@ -20,12 +20,16 @@ for i in range(G):
 rows = "".join(f"user{i},User {i},,Zq7-pass-{i:05d}-x\n" for i in range(N))
 s, b = timed(f"import {N} users", lambda: admin.api("POST", "/admin/import", {"rows": rows, "ou": f"ou=people,{env['LDAP_BASE_DN']}", "mustChange": False}))
 check("imported", s == 200 and len(b["created"]) == N, (s, str(b)[:500]))
+timed("switch on for every user and group", lambda: [admin.ok("PUT", f"/admin/users/{u}/except", {"on": True}) for u in people()]
+      + [admin.ok("PUT", f"/admin/groups/team{i}/except", {"on": True}) for i in range(G)])
 check("consistent after import", *consistent())
 s, b = timed("add one user", lambda: add_user(admin, "zed", "Zq7-zed-pass-1"))
+admin.ok("PUT", "/admin/users/zed/except", {"on": True})
 check("consistent after add", *consistent())
 timed("add to group", lambda: admin.ok("PUT", "/admin/groups/team1/members", {"add": ["zed", "user1"]}))
 check("consistent after join", *consistent())
 timed("new group", lambda: admin.ok("POST", "/admin/groups", {"name": "late"}))
+admin.ok("PUT", "/admin/groups/late/except", {"on": True})
 check("consistent after new group", *consistent())
 timed("delete group", lambda: admin.ok("DELETE", "/admin/groups/late"))
 check("consistent after group delete", *consistent())

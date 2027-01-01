@@ -22,7 +22,7 @@ The host needs Docker Engine with the Compose plugin, and systemd for the boot s
 Docker itself is not included. Copy the installer file over and, as root:
 
 ```bash
-sudo ./quayhold-installer-0.6.0 install --lan-ip 192.168.1.10
+sudo ./quayhold-installer-0.6.1 install --lan-ip 192.168.1.10
 ```
 
 `--lan-ip` is optional (it is detected). This unpacks and checks the payload, loads the
@@ -93,7 +93,7 @@ The directory keeps its base (`dc=…`), so LDAP programs need no change of base
 Copy a newer installer file over and run it:
 
 ```bash
-sudo ./quayhold-installer-0.6.0 upgrade
+sudo ./quayhold-installer-0.6.1 upgrade
 ```
 
 Settings, passwords, certificates, the CA and all data are kept. The settings are saved to
@@ -114,7 +114,7 @@ re-issues a missing or mismatched server certificate from the CA, reloads missin
 from `/opt/quayhold/payload`, and starts stopped services. If `.env` or the CA is missing it
 stops and tells you: those hold the secrets for existing data and are never regenerated;
 restore them from your backup. To repair a damaged `payload/` as well, run the installer file
-of the same version: `sudo ./quayhold-installer-0.6.0 repair`.
+of the same version: `sudo ./quayhold-installer-0.6.1 repair`.
 
 ## Uninstall
 
@@ -233,10 +233,20 @@ Policy or nested groups.
 
 ### Everyone except…
 
-The server keeps a group `everyone-except-<name>` for every user and for every group, holding
-everyone else with an account. It is created with its user or group, removed with it (together with
-the access given to it) and its members change as soon as accounts or memberships do. Use them when
-sharing, in the app portal, or from other programs over LDAP:
+These are groups that fill themselves. Their members change as soon as accounts or memberships do,
+and they work wherever groups do: sharing, network drives, the app portal and LDAP.
+
+**For one user or group.** Tick **Keep an "everyone except …" group** in the properties of a user
+or group. The group is called `everyone-except-<name>` and holds everyone else with an account.
+Unticking it, or deleting the user or group, removes it together with the access given to it.
+
+**From groups, leaving people out.** Pick **New group** → **Everyone or some groups, except…** (or
+the same choice when sharing). Tick the groups whose members should be in it, or none for everyone,
+then the people and groups to leave out: for example `devs` and `ops` except two people. The server
+names it after its parts, such as `devs-ops-except-alice-bob`. Its rule cannot be edited; make a new
+group instead.
+
+From other programs, over LDAP:
 
 ```sh
 LDAPTLS_CACERT=ca.crt ldapsearch -H ldaps://<server>:636 \
@@ -246,19 +256,12 @@ LDAPTLS_CACERT=ca.crt ldapsearch -H ldaps://<server>:636 \
 `<base>` is `LDAP_BASE_DN` in the installation's `.env`. Members are listed by user name in
 `memberUid`; disabled accounts stay listed, so a program should still verify the password.
 
-The list of groups given to published apps and single sign-on leaves these out, to keep it short.
-Ask LDAP for them instead. Access rules in the app portal work with them as with any group.
-
-To leave out several at once, an administrator picks **New group** → **Everyone except…** under
-*Users and groups*, or **Everyone except several…** when sharing.
-
 A user and a group cannot be given the same name. Where an older server already has both, the
-group's one is `everyone-except-group-<name>`. With many accounts these groups make the directory
-large (each account is in nearly all of them); they are meant for up to a few hundred accounts.
+group's one is `everyone-except-group-<name>`.
 
 - Its members cannot be edited by hand.
-- A group that a several-way group leaves out cannot be deleted until that one is deleted.
-- A deleted account is dropped from several-way rules, so a new account with the same name is not left out.
+- A group that another automatic group is made from cannot be deleted until that one is deleted.
+- A deleted account is dropped from those rules, so a new account with the same name is not left out.
 - Leaving someone out does not take away access they have through their own entry or another group.
 
 - **Users**: General, Account, Organization, Member Of, Object and Attributes tabs; reset

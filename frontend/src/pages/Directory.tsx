@@ -129,7 +129,7 @@ export function Directory() {
 
       <ContextMenu menu={menu} onClose={() => setMenu(null)} />
       {ask?.type === 'user' && data.users.find(u => u.uid === ask.uid) && <UserProperties user={data.users.find(u => u.uid === ask.uid)!} data={data} first={ask.tab ?? 'General'} onClose={close} act={act} />}
-      {ask?.type === 'group' && data.groups.find(g => g.name === ask.name) && <GroupProperties group={data.groups.find(g => g.name === ask.name)!} users={data.users} onClose={close} act={act} />}
+      {ask?.type === 'group' && data.groups.find(g => g.name === ask.name) && <GroupProperties group={data.groups.find(g => g.name === ask.name)!} users={data.users} hasExcept={data.groups.some(x => x.managed && !!x.except?.groups.includes(ask.name))} onClose={close} act={act} />}
       {ask?.type === 'newUser' && <NewUser ou={current?.dn ?? data.root} ous={data.ous} onClose={close} act={act} />}
       {ask?.type === 'newGroup' && <NewGroup data={data} onClose={close} act={act} />}
       {ask?.type === 'newOu' && <NewOu parent={current?.dn ?? data.root} ous={data.ous} onClose={close} act={act} />}
@@ -189,6 +189,7 @@ function UserProperties({ user, data, first, onClose, act }: { user: User; data:
           <CheckBox label="Password never expires" checked={f.neverExpires} onChange={v => setF(x => ({ ...x, neverExpires: v, mustChange: v ? false : x.mustChange }))} />
           <CheckBox label="Account is disabled" checked={f.disabled} disabled={self} onChange={put('disabled')} />
         </fieldset>
+        <ExceptSwitch name={user.uid} url={`${url}/except`} on={data.groups.some(g => g.managed && g.except?.users.includes(user.uid))} act={act} />
         <fieldset>
           <legend>Account expires</legend>
           <label className="radio"><input type="radio" checked={f.expires === null} onChange={() => put('expires')(null)} />Never</label>
@@ -204,7 +205,7 @@ function UserProperties({ user, data, first, onClose, act }: { user: User; data:
               {g !== 'everyone' && !(g === 'admins' && self) && !data.groups.find(x => x.name === g)?.except && <button className="btn small ghost" onClick={() => member(g, false)}>Remove</button>}</li>
           ))}
         </ul>
-        <p className="muted">Also in {user.groups.filter(g => data.groups.find(x => x.name === g)?.managed).length} “everyone except…” groups, which the server keeps by itself.</p>
+        {user.groups.some(g => data.groups.find(x => x.name === g)?.managed) && <p className="muted">Also in {user.groups.filter(g => data.groups.find(x => x.name === g)?.managed).length} “everyone except…” groups, which fill themselves.</p>}
         <div className="row">
           <select value={joining} onChange={e => setJoining(e.target.value)} aria-label="Group"><option value="">Add to a group…</option>{data.groups.filter(g => !user.groups.includes(g.name) && !g.except).map(g => <option key={g.name}>{g.name}</option>)}</select>
           <button className="btn" disabled={!joining} onClick={() => member(joining, true).then(() => setJoining(''))}><Plus size={16} />Add</button>
@@ -292,6 +293,17 @@ function NewUser({ ou, ous, onClose, act }: { ou: string; ous: Ou[]; onClose: ()
   );
 }
 
+/** Whether the server keeps an "everyone except" group for this user or group. Applies at once. */
+function ExceptSwitch({ name, url, on, act }: { name: string; url: string; on: boolean; act: Act }) {
+  return (
+    <fieldset>
+      <legend>Automatic group</legend>
+      <CheckBox label={`Keep an “everyone except ${name}” group`} checked={on} onChange={v => act(() => api('PUT', url, { on: v }), v ? 'Group created' : 'Group removed')} />
+      <p className="muted">Holds everyone else. Removing it also removes the access given to it.</p>
+    </fieldset>
+  );
+}
+
 function NewGroup({ data, onClose, act }: { data: DirectoryData; onClose: () => void; act: Act }) {
   const [auto, setAuto] = useState(false);
   const [name, setName] = useState('');
@@ -307,11 +319,11 @@ function NewGroup({ data, onClose, act }: { data: DirectoryData; onClose: () => 
         <Field label="Kind">
           <select value={auto ? 'auto' : 'normal'} onChange={e => setAuto(e.target.value === 'auto')}>
             <option value="normal">Group with members I choose</option>
-            <option value="auto">Everyone except…</option>
+            <option value="auto">Everyone or some groups, except…</option>
           </select>
         </Field>
         {auto ? <>
-          <p className="muted">The group fills itself: everyone with an account, now and later, apart from those you tick.</p>
+          <p className="muted">The group fills itself, now and later: everyone, or the members of the groups you choose, apart from those you leave out.</p>
           <ExceptPicker people={data.users} groups={data.groups.filter(g => g.name !== 'everyone' && !g.except).map(g => g.name)} value={except} onChange={setExcept} />
         </> : <>
           <Field label="Group name"><input autoFocus value={name} onChange={e => setName(e.target.value.toLowerCase())} /></Field>
@@ -323,7 +335,7 @@ function NewGroup({ data, onClose, act }: { data: DirectoryData; onClose: () => 
   );
 }
 
-function GroupProperties({ group, users, onClose, act }: { group: Group; users: User[]; onClose: () => void; act: Act }) {
+function GroupProperties({ group, users, hasExcept, onClose, act }: { group: Group; users: User[]; hasExcept: boolean; onClose: () => void; act: Act }) {
   const me = useMe();
   const [tab, setTab] = useState('Members');
   const [description, setDescription] = useState(group.description);
@@ -337,6 +349,7 @@ function GroupProperties({ group, users, onClose, act }: { group: Group; users: 
       {tab === 'General' ? <div className="stack">
         <Field label="Group name"><input value={group.name} readOnly /></Field>
         <Field label="Description"><input value={description} onChange={e => setDescription(e.target.value)} /></Field>
+        {group.name !== 'everyone' && !group.except && <ExceptSwitch name={group.name} url={`${url}/except`} on={hasExcept} act={act} />}
         {group.hasFolder && <p><a href={`/files/groups/${group.name}`}>Open the group folder</a></p>}
       </div> : <div className="stack">
         <ul className="members">

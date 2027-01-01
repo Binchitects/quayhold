@@ -63,10 +63,10 @@ function People({ path, isDir }: { path: string; isDir: boolean }) {
         <select value={who} onChange={e => setWho(e.target.value)}>
           <option value="">Choose a person or group…</option>
           {principals.filter(p => !p.managed).map(p => <option key={`${p.kind}:${p.name}`} value={`${p.kind}:${p.name}`}>{p.kind === 'g' ? 'Group · ' : ''}{everyone(p)}</option>)}
-          {me.admin && <option value="except:">Everyone except several…</option>}
-          <optgroup label="Everyone except one">
+          {me.admin && <option value="except:">Everyone or some groups, except…</option>}
+          {principals.some(p => p.managed) && <optgroup label="Everyone except one">
             {principals.filter(p => p.managed).map(p => <option key={p.name} value={`g:${p.name}`}>{p.display}</option>)}
-          </optgroup>
+          </optgroup>}
         </select>
       </Field>
       {who === 'except:' && <ExceptPicker people={principals.filter(p => p.kind === 'u').map(p => ({ uid: p.name, name: p.display }))}

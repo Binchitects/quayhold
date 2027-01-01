@@ -122,15 +122,6 @@ pub struct Principal {
     pub admin: bool,
 }
 
-impl Principal {
-    /// The groups told to apps. The server's "everyone except" group of each user and group is
-    /// left out: with many accounts the list would not fit in a request header. Apps can ask LDAP
-    /// for those, and access rules still see them.
-    pub fn listed_groups(&self) -> Vec<&str> {
-        self.groups.iter().map(String::as_str).filter(|g| !g.starts_with(crate::autogroups::PREFIX)).collect()
-    }
-}
-
 /// The account behind a session, or nothing if it may not be used now. The same rules as for the
 /// web app: disabled, expired, a pending password change or a missing required second step.
 pub async fn principal(app: &App, uid: &str) -> Result<Option<Principal>> {
@@ -209,7 +200,7 @@ pub async fn forward(State(app): State<Shared>, Path(id): Path<String>, headers:
                 return Ok((StatusCode::FORBIDDEN, "Your account may not open this app.").into_response());
             };
             let mut res = StatusCode::OK.into_response();
-            let groups = who.listed_groups().join(",");
+            let groups = who.groups.join(",");
             for (name, value) in [("remote-user", &who.user.uid), ("remote-name", &who.user.name), ("remote-email", &who.user.mail), ("remote-groups", &groups)] {
                 if let Ok(v) = HeaderValue::from_bytes(value.as_bytes()) {
                     res.headers_mut().insert(name, v);

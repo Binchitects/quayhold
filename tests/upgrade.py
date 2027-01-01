@@ -1,5 +1,5 @@
 """`seed` fills a stack through its API; `verify` checks the same data after the upgrade."""
-import subprocess, sys, time
+import os, subprocess, sys, time
 from common import *
 
 PW = {"alice": "Zq7-alice-pass-1", "bob": "Zq7-bob-pass-1"}
@@ -35,6 +35,10 @@ if sys.argv[1] == "seed":
     ok, out = smb_ok("projects", "bob", PW["bob"], "put /files/a.txt plan.txt")
     check("before: bob writes the named share", ok, out)
     check("before: a DNS record", admin.api("POST", "/admin/dns", {"name": "printer", "kind": "A", "value": "192.0.2.50"})[0] == 201)
+    # Only 0.6.0 has these from the start.
+    if eventually(lambda: any(g["name"] == "everyone-except-alice" for g in admin.get("/admin/directory")[1]["groups"]), 30):
+        check("before: share with an automatic group", alice.share("homes/alice/proj", "g:everyone-except-alice", "read")[0] == 204)
+        open(f"{STACK}/had-auto", "w").close()
     check("before: alice makes a link", alice.api("POST", "/links", {"path": "homes/alice/proj"})[0] == 200)
 else:
     admin = admin_session()
@@ -62,9 +66,14 @@ else:
     check("after: another domain can be added", admin.api("POST", "/admin/dns/zones", {"name": "new.test"})[0] == 201
           and admin.api("POST", "/admin/dns", {"zone": "new.test", "name": "@", "kind": "A", "value": "192.0.2.60"})[0] == 201
           and eventually(lambda: dig("new.test") == "192.0.2.60", 20))
-    auto = lambda: {g["name"]: set(g["members"]) for g in admin.get("/admin/directory")[1]["groups"] if g["managed"]}
-    check("after: every existing user and group gets its group, unasked", eventually(lambda: auto().get("everyone-except-alice") == {"admin", "bob"}
-          and auto().get("everyone-except-bob") == {"admin", "alice"} and auto().get("everyone-except-devs") == {"admin", "alice"}, 60), auto())
+    auto = lambda: {g["name"]: set(g["members"]) for g in admin.get("/admin/directory")[1]["groups"] if g.get("managed")}
+    # From 0.6.0, which made one for everybody, only those in use stay.
+    kept = {"everyone-except-alice"} if os.path.exists(f"{STACK}/had-auto") else set()
+    check("after: unused automatic groups are gone and used ones stay", eventually(lambda: set(auto()) == kept, 60), auto())
+    if not kept:
+        check("after: one can be switched on", admin.api("PUT", "/admin/users/alice/except", {"on": True})[0] == 200 and auto().get("everyone-except-alice") == {"admin", "bob"}, auto())
+    if kept:
+        check("after: the kept one still gives access", ("homes/alice/proj", "everyone-except-alice", "read") in {(r["path"], r["name"], r["level"]) for r in admin.get("/admin/shares")[1]["rules"]})
     s, events = admin.get("/admin/events", action="user-create")
     check("after: audit history kept", events["total"] >= 2, events)
     st = admin.get("/admin/storage")[1]

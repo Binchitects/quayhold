@@ -12,9 +12,9 @@ use std::path::{Path, PathBuf};
 use std::time::Duration;
 
 /// Settings and records under the state folder that a backup carries.
-const STATE_FILES: [&str; 17] = [
+const STATE_FILES: [&str; 18] = [
     "shares.json", "smb-shares.json", "settings.json", "quota.json", "links.json", "requests.json", "notices.json", "versions.json", "twofactor.json", "apps.json", "oidc-key.pem",
-    "auto-groups.json", "backup.json", "pwhistory.json", "file-usage.json", "audit.jsonl", "web-audit.log",
+    "auto-groups.json", "auto-groups-optin", "backup.json", "pwhistory.json", "file-usage.json", "audit.jsonl", "web-audit.log",
 ];
 const AREAS: [&str; 3] = ["homes", "groups", "shares"];
 
@@ -588,6 +588,7 @@ async fn restore(app: &App, id: &str, under: Option<&str>) -> anyhow::Result<Str
     if under.is_none() {
         // Rules for automatic groups that the backup does not have would not match its directory.
         let _ = std::fs::remove_file(app.state.join(crate::autogroups::FILE));
+        let _ = std::fs::remove_file(app.state.join(crate::autogroups::OPT_IN));
         for blob in &m.state {
             let known = STATE_FILES.contains(&blob.name.as_str()) || (blob.name.starts_with("last-") && blob.name[5..].chars().all(|c| c.is_ascii_alphabetic()));
             if known {

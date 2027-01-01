@@ -27,7 +27,7 @@ export type User = {
   expires: number | null; created: number | null; lastLogin: number | null; passwordSet: number | null;
   uidNumber: number; groups: string[];
 };
-export type Except = { users: string[]; groups: string[] };
+export type Except = { include: string[]; users: string[]; groups: string[] };
 export type Group = { name: string; dn: string; description: string; members: string[]; builtin: boolean; hasFolder: boolean; except: Except | null; label: string | null; managed: boolean };
 export type DirectoryData = { root: string; domain: string; ous: Ou[]; users: User[]; groups: Group[]; twoFactor: string[] };
 

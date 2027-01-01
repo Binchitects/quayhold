@@ -6,8 +6,8 @@ connection needed once installed. One account opens the web app and the network 
 ## Features
 
 - **Accounts:** users, groups and organisational units in OpenLDAP, managed from the web,
-  with an "everyone except…" group kept
-  for every user and group.
+  plus self-filling groups such as "everyone
+  except…" or "these groups except these people".
 - **Files:** SMB 3 network drives and a web file manager that share one set of permissions.
 - **Upload requests:** a link through which people without an account send you files.
 - **Notifications:** what was shared with you, what arrived, and changes in folders you watch.
@@ -30,11 +30,11 @@ sha256sum -c SHA256SUMS
 ```
 
 ```bash
-chmod +x quayhold-installer-0.6.0
+chmod +x quayhold-installer-0.6.1
 ```
 
 ```bash
-sudo ./quayhold-installer-0.6.0 install
+sudo ./quayhold-installer-0.6.1 install
 ```
 
 The installer carries every image, so the server needs no internet access. It prints the web
@@ -50,7 +50,7 @@ Container images are also published to `ghcr.io/binchitects/quayhold/`.
 
 ## Status
 
-Quayhold 0.6.0 is an early release. It has end-to-end tests, but little use outside its own
+Quayhold 0.6.1 is an early release. It has end-to-end tests, but little use outside its own
 development, so keep your own copy of anything important.
 
 ## License

@@ -2,6 +2,20 @@
 
 This project follows [Semantic Versioning](https://semver.org/).
 
+## [0.6.1] - 2027-01-01
+
+### Changed
+
+- "Everyone except …" groups are now switched on per user or group, in its properties, instead of
+  being made for all of them. On upgrade, those that are shared with or used by an app stay and the
+  rest are removed. Switch on any that only other programs read over LDAP.
+- App headers and the single sign-on group list include these groups again.
+
+### Added
+
+- Groups made from chosen groups with people or groups left out, such as "devs and ops except two
+  people".
+
 ## [0.6.0] - 2027-01-01
 
 ### Added
