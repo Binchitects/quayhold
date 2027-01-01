@@ -31,7 +31,7 @@ jobs:
         run: sh tests/stores.sh dist/quayhold-installer-*
 
       - name: End-to-end tests
-        run: sh tests/run.sh basics features limits share protect twofactor apps search requests antivirus
+        run: sh tests/run.sh basics features limits share protect twofactor apps search requests antivirus zones domain groups
 
       - uses: actions/upload-artifact@v7
         with:

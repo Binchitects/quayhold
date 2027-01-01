@@ -27,7 +27,8 @@ export type User = {
   expires: number | null; created: number | null; lastLogin: number | null; passwordSet: number | null;
   uidNumber: number; groups: string[];
 };
-export type Group = { name: string; dn: string; description: string; members: string[]; builtin: boolean; hasFolder: boolean };
+export type Except = { users: string[]; groups: string[] };
+export type Group = { name: string; dn: string; description: string; members: string[]; builtin: boolean; hasFolder: boolean; except: Except | null; label: string | null };
 export type DirectoryData = { root: string; domain: string; ous: Ou[]; users: User[]; groups: Group[]; twoFactor: string[] };
 
 export type SharedItem = { dir: boolean; path: string; via: string | null; level: Level; expires: number | null; by: string };
@@ -60,7 +61,8 @@ export type Policy = {
 };
 export type Event = { ts: string; source: 'web' | 'smb'; actor: string; ip: string; action: string; detail: string; ok: boolean };
 export type Events = { total: number; pages: number; page: number; events: Event[] };
-export type DnsData = { domain: string; records: { name: string; kind: string; value: string }[] };
+export type DnsRecord = { name: string; kind: string; value: string; ttl?: number };
+export type DnsData = { domain: string; zones: string[]; records: DnsRecord[] };
 export type Attributes = { dn: string; attributes: { name: string; values: string[] }[] };
 
 export type Sample = {

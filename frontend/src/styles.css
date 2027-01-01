@@ -418,3 +418,6 @@ ul.notices li.unread > svg { color: #d9ba7a; }
 .public .dropzone { border-style: dashed; align-items: flex-start; }
 .public ul.sent { padding: 4px 16px; margin-top: 14px; }
 .page > h2 { margin: 24px 0 10px; }
+.progress { flex-wrap: wrap; }
+.progress small { font-variant-numeric: tabular-nums; }
+.picker { max-height: 220px; overflow: auto; display: flex; flex-direction: column; align-items: flex-start; gap: 8px; }

@@ -17,7 +17,7 @@ Installing (run the installer file, or qhctl with a payload):
   backup-key  print the recovery key that opens the backup folder
   install   [--lan-ip IP] [--domain quayhold.home.arpa] [--prefix DIR] [--bind-ip IP]
             [--http-port N] [--https-port N] [--ldaps-port N] [--dot-port N] [--smb-port N] [--dns-port N]
-            [--project NAME] [--no-service] [--no-start] [--yes]
+            [--project NAME] [--base-dn DN] [--no-service] [--no-start] [--yes]
   upgrade   [--from DIR] [--force] [--yes]     move to the version in this installer, keeping data and settings
   repair    [--check] [--from DIR]             verify the installation and fix what is wrong
   uninstall [--purge --yes]                    remove the service and containers (--purge: also all data)
@@ -105,7 +105,7 @@ fn run() -> Result<()> {
     let root = if explicit.is_none() && std::env::var_os("QH_ROOT").is_none() && payload::has_embedded() { Root(PathBuf::from(env::DEFAULT_ROOT)) } else { Root::resolve(explicit) };
     let cmd = args.first().cloned();
     let rest = args.get(1..).unwrap_or(&[]);
-    let install_flags = ["lan-ip", "domain", "bind-ip", "http-port", "https-port", "ldaps-port", "dot-port", "smb-port", "dns-port", "project", "from"];
+    let install_flags = ["lan-ip", "domain", "bind-ip", "http-port", "https-port", "ldaps-port", "dot-port", "smb-port", "dns-port", "project", "from", "base-dn"];
     match cmd.as_deref() {
         None if payload::has_embedded() => {
             // Double-clicking the installer: install fresh, or upgrade what is there.
@@ -135,7 +135,7 @@ fn run() -> Result<()> {
         Some("config") => manage::config(&root, rest),
         Some("renew") => manage::renew(&root, true),
         Some("antivirus") => manage::antivirus(&root, rest),
-        Some("init") => setup::init(&root, &Flags::parse(rest, &["lan-ip", "domain", "project", "http-port", "https-port", "ldaps-port", "dot-port", "smb-port", "dns-port", "bind-ip"], &[])?),
+        Some("init") => setup::init(&root, &Flags::parse(rest, &["lan-ip", "domain", "project", "http-port", "https-port", "ldaps-port", "dot-port", "smb-port", "dns-port", "bind-ip", "base-dn"], &[])?),
         Some("bundle") => bundle(),
         Some("help" | "--help" | "-h") => {
             println!("{USAGE}");

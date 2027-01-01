@@ -319,12 +319,18 @@ pub struct Record {
     pub name: String,
     pub kind: String,
     pub value: String,
+    /// Seconds other computers may remember the record; the server's default when absent.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub ttl: Option<u32>,
 }
 
 #[derive(Serialize, Deserialize, Default)]
 pub struct Zone {
     domain: String,
     pub records: Vec<Record>,
+    /// Further zones this server is authoritative for.
+    #[serde(default)]
+    zones: Vec<String>,
 }
 
 pub fn load_zone(app: &App) -> Zone {
@@ -344,9 +350,9 @@ pub fn seed_dns(app: &App) -> anyhow::Result<()> {
     }
     let records = ["", "files.", "ldap.", "smb.", "ns."]
         .iter()
-        .map(|p| Record { name: format!("{p}{}", app.domain), kind: "A".into(), value: app.smb_host.clone() })
+        .map(|p| Record { name: format!("{p}{}", app.domain), kind: "A".into(), value: app.smb_host.clone(), ttl: None })
         .collect();
-    save_zone(app, &Zone { domain: app.domain.clone(), records }).map_err(|e| anyhow::anyhow!(e.1))
+    save_zone(app, &Zone { domain: app.domain.clone(), records, zones: vec![] }).map_err(|e| anyhow::anyhow!(e.1))
 }
 
 fn valid_dns_name(s: &str) -> bool {
@@ -360,8 +366,12 @@ fn valid_value(kind: &str, v: &str) -> bool {
     match kind {
         "A" => v.parse::<std::net::Ipv4Addr>().is_ok(),
         "AAAA" => v.parse::<std::net::Ipv6Addr>().is_ok(),
-        "CNAME" | "PTR" => valid_dns_name(v),
-        "TXT" => !v.is_empty() && v.len() <= 255 && !v.chars().any(char::is_control),
+        "CNAME" | "PTR" | "NS" => valid_dns_name(v),
+        "TXT" => !v.is_empty() && v.len() <= 2048 && !v.chars().any(char::is_control),
+        "SRV" => {
+            let f: Vec<&str> = v.split_whitespace().collect();
+            f.len() == 4 && f[..3].iter().all(|n| n.parse::<u16>().is_ok()) && valid_dns_name(f[3])
+        }
         "MX" => {
             let (pref, host) = v.split_once(' ').unwrap_or(("10", v));
             pref.parse::<u16>().is_ok() && valid_dns_name(host)
@@ -377,22 +387,55 @@ pub async fn dns(State(app): State<Shared>, auth: Auth) -> Res<Json<Value>> {
     Ok(Json(json!(zone)))
 }
 
-pub async fn dns_add(State(app): State<Shared>, auth: Auth, Json(f): Json<Record>) -> Res<StatusCode> {
+/// A record's name may start with "*", answering for every name below that has nothing of its own.
+fn valid_record_name(s: &str) -> bool {
+    valid_dns_name(s.strip_prefix("*.").unwrap_or(s))
+}
+
+fn under(name: &str, zone: &str) -> bool {
+    name == zone || name.strip_suffix(zone).is_some_and(|r| r.ends_with('.'))
+}
+
+#[derive(Deserialize)]
+pub struct NewRecord {
+    /// When given, the name is relative to this zone and "@" or nothing means the zone itself.
+    #[serde(default)]
+    zone: String,
+    name: String,
+    kind: String,
+    value: String,
+    #[serde(default)]
+    ttl: Option<u32>,
+}
+
+pub async fn dns_add(State(app): State<Shared>, auth: Auth, Json(f): Json<NewRecord>) -> Res<StatusCode> {
     auth.require_admin()?;
     let _guard = app.write_lock.lock().await;
     let mut zone = load_zone(&app);
     let mut name = f.name.trim().trim_end_matches('.').to_lowercase();
-    // Single labels and PTR names aside, a dotted name is taken as fully qualified.
-    if !name.contains('.') && name != zone.domain {
+    if !f.zone.is_empty() {
+        if f.zone != zone.domain && !zone.zones.contains(&f.zone) {
+            return Err(Error::not_found("No such zone."));
+        }
+        if name.is_empty() || name == "@" {
+            name = f.zone.clone();
+        } else if !under(&name, &f.zone) {
+            name = format!("{name}.{}", f.zone);
+        }
+    } else if !name.contains('.') && name != zone.domain {
+        // Single labels aside, a dotted name is taken as fully qualified.
         name = format!("{name}.{}", zone.domain);
     }
     let value = f.value.trim().to_string();
-    if !valid_dns_name(&name) || !valid_value(&f.kind, &value) {
+    if !valid_record_name(&name) || !valid_value(&f.kind, &value) || f.ttl.is_some_and(|t| !(1..=604_800).contains(&t)) {
         return Err(Error::bad("That is not a valid DNS record."));
     }
     zone.records.retain(|r| !(r.name == name && r.kind == f.kind && r.value == value));
+    if zone.records.iter().any(|r| r.name == name && (f.kind == "CNAME" || r.kind == "CNAME")) {
+        return Err(Error::bad(format!("{name} cannot have a CNAME record together with other records.")));
+    }
     app.audit_as(&auth, "dns-add", &format!("{name} {} {value}", f.kind));
-    zone.records.push(Record { name, kind: f.kind, value });
+    zone.records.push(Record { name, kind: f.kind, value, ttl: f.ttl });
     save_zone(&app, &zone)?;
     Ok(StatusCode::CREATED)
 }
@@ -405,6 +448,90 @@ pub async fn dns_delete(State(app): State<Shared>, auth: Auth, Query(f): Query<R
     save_zone(&app, &zone)?;
     app.audit_as(&auth, "dns-delete", &format!("{} {} {}", f.name, f.kind, f.value));
     Ok(StatusCode::NO_CONTENT)
+}
+
+#[derive(Deserialize)]
+pub struct NewZone {
+    name: String,
+}
+
+pub async fn zone_add(State(app): State<Shared>, auth: Auth, Json(f): Json<NewZone>) -> Res<StatusCode> {
+    auth.require_admin()?;
+    let _guard = app.write_lock.lock().await;
+    let mut zone = load_zone(&app);
+    let name = f.name.trim().trim_end_matches('.').to_lowercase();
+    if !valid_dns_name(&name) {
+        return Err(Error::bad("That is not a valid domain name."));
+    }
+    if under(&name, &zone.domain) {
+        return Err(Error::bad(format!("{name} is part of {}. Add records for it there.", zone.domain)));
+    }
+    if zone.zones.contains(&name) {
+        return Err(Error::bad("That domain is already here."));
+    }
+    zone.zones.push(name.clone());
+    zone.zones.sort();
+    save_zone(&app, &zone)?;
+    app.audit_as(&auth, "dns-zone-add", &name);
+    Ok(StatusCode::CREATED)
+}
+
+pub async fn zone_delete(State(app): State<Shared>, auth: Auth, Path(name): Path<String>) -> Res<StatusCode> {
+    auth.require_admin()?;
+    let _guard = app.write_lock.lock().await;
+    let mut zone = load_zone(&app);
+    if !zone.zones.contains(&name) {
+        return Err(Error::not_found("No such zone."));
+    }
+    zone.zones.retain(|z| *z != name);
+    // Records of another zone inside or around this one stay.
+    let kept: Vec<String> = zone.zones.iter().chain([&zone.domain]).filter(|z| under(z, &name)).cloned().collect();
+    zone.records.retain(|r| !under(&r.name, &name) || kept.iter().any(|z| under(&r.name, z)));
+    save_zone(&app, &zone)?;
+    app.audit_as(&auth, "dns-zone-delete", &name);
+    Ok(StatusCode::NO_CONTENT)
+}
+
+/// A name after the server's domain has changed from `old` to `new`.
+fn moved(name: &str, old: &str, new: &str) -> String {
+    // A new domain inside the old one ("a.b" from "b"): what is already under it stays.
+    if under(new, old) && under(name, new) {
+        return name.to_string();
+    }
+    match name.strip_suffix(old) {
+        Some(rest) if rest.is_empty() || rest.ends_with('.') => format!("{rest}{new}"),
+        _ => name.to_string(),
+    }
+}
+
+/// When the server's domain has been changed (`qhctl config set DOMAIN=…`), or a backup from
+/// before the change was restored, the records and app addresses under the old name follow.
+pub fn adopt_domain(app: &App) -> anyhow::Result<()> {
+    let mut zone = load_zone(app);
+    if zone.domain.is_empty() || zone.domain == app.domain {
+        return Ok(());
+    }
+    let (old, new) = (std::mem::replace(&mut zone.domain, app.domain.clone()), app.domain.clone());
+    let mut records: Vec<Record> = Vec::new();
+    for mut r in zone.records {
+        r.name = moved(&r.name, &old, &new);
+        // The host a record points at is the last word of its value.
+        if ["CNAME", "PTR", "NS", "MX", "SRV"].contains(&r.kind.as_str()) {
+            let (before, host) = r.value.rsplit_once(' ').map_or(("", r.value.as_str()), |(b, h)| (b, h));
+            let host = moved(host.trim_end_matches('.'), &old, &new);
+            r.value = if before.is_empty() { host } else { format!("{before} {host}") };
+        }
+        if !records.iter().any(|x| x.name == r.name && x.kind == r.kind && x.value == r.value) {
+            records.push(r);
+        }
+    }
+    zone.records = records;
+    zone.zones.retain(|z| !under(z, &new));
+    // The app list first: if this stops half way, the next start does both again.
+    crate::apps::domain_changed(app, &old, &new)?;
+    save_zone(app, &zone).map_err(|e| anyhow::anyhow!(e.1))?;
+    app.record("system", "", "domain-change", &format!("{old} to {new}"), true);
+    Ok(())
 }
 
 // ---------- monitoring ----------
@@ -546,4 +673,19 @@ pub async fn antivirus(auth: Auth) -> Res<Json<Value>> {
     let mut parts = version.as_deref().unwrap_or("").split('/');
     let (engine, signatures, date) = (parts.next().unwrap_or(""), parts.next(), parts.next());
     Ok(Json(json!({ "enabled": enabled, "ready": version.is_some(), "engine": engine, "signatures": signatures, "date": date, "limit": crate::scan::LIMIT })))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::moved;
+
+    #[test]
+    fn names_follow_the_domain() {
+        assert_eq!(moved("files.old.test", "old.test", "new.test"), "files.new.test");
+        assert_eq!(moved("old.test", "old.test", "new.test"), "new.test");
+        assert_eq!(moved("bold.test", "old.test", "new.test"), "bold.test");
+        assert_eq!(moved("files.a.b", "a.b", "x.a.b"), "files.x.a.b");
+        assert_eq!(moved("files.x.a.b", "a.b", "x.a.b"), "files.x.a.b");
+        assert_eq!(moved("files.x.a.b", "x.a.b", "a.b"), "files.a.b");
+    }
 }

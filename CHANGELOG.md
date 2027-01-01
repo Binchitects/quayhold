@@ -2,6 +2,22 @@
 
 This project follows [Semantic Versioning](https://semver.org/).
 
+## [0.6.0] - 2027-01-01
+
+### Added
+
+- DNS for any number of domains, managed from the web: A, AAAA, CNAME, MX, TXT, SRV, NS and PTR
+  records with a TTL, wildcards and reverse zones.
+- The server's domain can be changed with `qhctl config set DOMAIN=…`. The certificate, DNS records
+  and app addresses follow. The directory base keeps its old name.
+- Automatic "everyone except …" groups that keep their own members.
+- Uploads show their speed and the time left.
+- `--base-dn` for `qhctl install`, to restore a backup from a server whose domain was changed.
+
+### Changed
+
+- DNS answers for a missing name or record carry an SOA record, and EDNS is supported.
+
 ## [0.5.2] - 2026-12-28
 
 ### Fixed

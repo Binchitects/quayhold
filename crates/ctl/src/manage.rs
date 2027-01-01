@@ -151,9 +151,10 @@ fn validate(key: &str, value: &str) -> Result<()> {
         "BACKUP_KEY" => ensure!(value.len() == 64 && value.bytes().all(|b| b.is_ascii_hexdigit()), "BACKUP_KEY is the 64 hexadecimal digits shown by `qhctl backup-key`"),
         "ANTIVIRUS" => ensure!(["on", "off"].contains(&value), "ANTIVIRUS is on or off"),
         "BACKUP_DIR" => ensure!(value.is_empty() || (value.starts_with('/') && !value.contains(':') && std::path::Path::new(value).is_dir()), "BACKUP_DIR must be an existing folder given as a full path, or empty for the default"),
-        "DOMAIN" | "LDAP_BASE_DN" => bail!("{key} cannot be changed after installation: the directory is built on it. Reinstall to use another domain."),
+        "DOMAIN" => ensure!(setup::valid_domain(value), "DOMAIN is a domain name in small letters, for example office.home.arpa"),
+        "LDAP_BASE_DN" => bail!("LDAP_BASE_DN cannot be changed after installation: every account lives under it"),
         "ADMIN_USER" | "ADMIN_PASSWORD" | "LDAP_ADMIN_PASSWORD" | "VERSION" | "COMPOSE_PROJECT_NAME" => bail!("{key} cannot be changed with `config set`"),
-        _ => bail!("unknown setting {key}. Settings: HTTP_PORT HTTPS_PORT LDAPS_PORT DOT_PORT SMB_PORT DNS_PORT BIND_IP LAN_IP DNS_FORWARDER NETBIOS_NAME WORKGROUP BACKUP_DIR BACKUP_KEY ANTIVIRUS"),
+        _ => bail!("unknown setting {key}. Settings: DOMAIN HTTP_PORT HTTPS_PORT LDAPS_PORT DOT_PORT SMB_PORT DNS_PORT BIND_IP LAN_IP DNS_FORWARDER NETBIOS_NAME WORKGROUP BACKUP_DIR BACKUP_KEY ANTIVIRUS"),
     }
     Ok(())
 }
@@ -217,6 +218,12 @@ pub fn config(root: &Root, args: &[String]) -> Result<()> {
             if changed.contains(&"LAN_IP") {
                 let (d, ip) = certs::renew(root)?;
                 println!("Issued a new server certificate for {d} and {ip}. Update your DNS records and clients that use the old address.");
+            }
+            if changed.contains(&"DOMAIN") {
+                let (d, ip) = certs::renew(root)?;
+                println!("Issued a new server certificate for {d} and {ip}. The CA is the same, so clients need no new certificate.");
+                println!("Still to do: point clients at the new name, and give apps that use sign-in the new addresses.");
+                println!("LDAP programs keep using the base {}.", env.get("LDAP_BASE_DN").unwrap_or(""));
             }
             if no_apply {
                 println!("Not applied. Run `qhctl restart` to apply.");

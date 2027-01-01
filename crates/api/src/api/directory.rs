@@ -108,12 +108,14 @@ pub async fn all(State(app): State<Shared>, auth: Auth) -> Res<Json<Value>> {
             })
         })
         .collect();
+    let auto = crate::autogroups::load(&app)?;
     let groups: Vec<Value> = groups
         .iter()
         .map(|g| {
             json!({
                 "name": g.cn, "dn": g.dn, "description": g.description, "members": g.members,
                 "builtin": g.cn == ADMIN_GROUP || g.cn == USERS_GROUP,
+                "except": auto.get(&g.cn), "label": auto.get(&g.cn).map(|e| e.label()),
                 "hasFolder": app.data.join("groups").join(&g.cn).is_dir(),
             })
         })
@@ -324,6 +326,8 @@ pub async fn user_delete(State(app): State<Shared>, auth: Auth, Path(uid): Path<
         app.dir.set_member(&g, &u.uid, false).await?;
     }
     app.dir.delete(&u.dn).await?;
+    crate::autogroups::forget_user(&app, &u.uid)?;
+    crate::autogroups::sync(&app).await?;
     settings::forget(&app, &u.uid);
     app.twofactor.remove(&app, &u.uid)?;
     app.sessions.drop_user(&u.uid);
@@ -343,15 +347,26 @@ pub struct NewGroup {
     description: String,
     #[serde(default)]
     folder: bool,
+    /// Makes an automatic "everyone except …" group; the name is then chosen by the server.
+    #[serde(default)]
+    except: Option<crate::autogroups::Except>,
 }
 
 async fn group_named(app: &App, name: &str) -> Res<crate::directory::Group> {
     app.dir.group(name).await?.ok_or_else(|| Error::not_found("No such group."))
 }
 
-pub async fn group_create(State(app): State<Shared>, auth: Auth, Json(f): Json<NewGroup>) -> Res<StatusCode> {
+pub async fn group_create(State(app): State<Shared>, auth: Auth, Json(f): Json<NewGroup>) -> Res<(StatusCode, Json<Value>)> {
     auth.require_admin()?;
     let _guard = app.write_lock.lock().await;
+    if let Some(except) = f.except {
+        let label = except.label();
+        let (name, new) = crate::autogroups::ensure(&app, except).await?;
+        if new {
+            app.audit_as(&auth, "group-create", &format!("{name} ({label})"));
+        }
+        return Ok((if new { StatusCode::CREATED } else { StatusCode::OK }, Json(json!({ "name": name }))));
+    }
     if !valid_name(&f.name) {
         return Err(Error::bad("Group names use a–z, 0–9, dot, dash and underscore, and are not system names."));
     }
@@ -368,7 +383,7 @@ pub async fn group_create(State(app): State<Shared>, auth: Auth, Json(f): Json<N
         make_group_folder(&app, &f.name, gid).await?;
     }
     app.audit_as(&auth, "group-create", &f.name);
-    Ok(StatusCode::CREATED)
+    Ok((StatusCode::CREATED, Json(json!({ "name": f.name }))))
 }
 
 #[derive(Deserialize)]
@@ -392,10 +407,12 @@ pub async fn group_delete(State(app): State<Shared>, auth: Auth, Path(name): Pat
     }
     let _guard = app.write_lock.lock().await;
     let g = group_named(&app, &name).await?;
+    crate::autogroups::check_delete(&app, &g.cn)?;
     let folder = format!("groups/{}", g.cn);
     remove_shares(&app, |s| (s.kind == "g" && s.id == g.gid) || shares::within(&s.path, &folder)).await?;
     remove_share_defs(&app, &folder)?;
     app.dir.delete(&g.dn).await?;
+    crate::autogroups::forget_group(&app, &g.cn)?;
     shares::kick(&app, &g.members);
     archive(&app, &folder)?;
     app.audit_as(&auth, "group-delete", &name);
@@ -413,17 +430,27 @@ pub struct Members {
 pub async fn group_members(State(app): State<Shared>, auth: Auth, Path(name): Path<String>, Json(f): Json<Members>) -> Res<StatusCode> {
     auth.require_admin()?;
     let _guard = app.write_lock.lock().await;
+    if crate::autogroups::load(&app)?.contains_key(&name) {
+        return Err(Error::bad("This group fills itself. Change who it leaves out by choosing another."));
+    }
+    let done = change_members(&app, &auth, &name, &f).await;
+    // Even when a change was refused half way, what was done must show in the automatic groups.
+    crate::autogroups::sync(&app).await?;
+    done.map(|()| StatusCode::NO_CONTENT)
+}
+
+async fn change_members(app: &App, auth: &Auth, name: &str, f: &Members) -> Res<()> {
     for (uid, member) in f.add.iter().map(|u| (u, true)).chain(f.remove.iter().map(|u| (u, false))) {
-        let g = group_named(&app, &name).await?;
+        let g = group_named(app, name).await?;
         if !member && (g.cn == USERS_GROUP || (g.cn == ADMIN_GROUP && *uid == auth.user.uid)) {
             return Err(Error::bad("That membership cannot be removed."));
         }
-        existing(&app, uid).await?;
+        existing(app, uid).await?;
         app.dir.set_member(&g, uid, member).await?;
-        shares::kick(&app, std::slice::from_ref(uid));
-        app.audit_as(&auth, if member { "group-add-member" } else { "group-remove-member" }, &format!("{name} {uid}"));
+        shares::kick(app, std::slice::from_ref(uid));
+        app.audit_as(auth, if member { "group-add-member" } else { "group-remove-member" }, &format!("{name} {uid}"));
     }
-    Ok(StatusCode::NO_CONTENT)
+    Ok(())
 }
 
 // ---------- organisational units ----------
@@ -717,7 +744,7 @@ pub async fn create_user(app: &App, n: &NewUser<'_>) -> Res<()> {
     if n.force_change {
         app.dir.set_password(&user, n.password, true).await?;
     }
-    Ok(())
+    crate::autogroups::sync(app).await
 }
 
 pub async fn bootstrap(app: &App, user: &str, password: &str) -> anyhow::Result<()> {

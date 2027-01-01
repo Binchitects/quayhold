@@ -12,9 +12,9 @@ use std::path::{Path, PathBuf};
 use std::time::Duration;
 
 /// Settings and records under the state folder that a backup carries.
-const STATE_FILES: [&str; 16] = [
+const STATE_FILES: [&str; 17] = [
     "shares.json", "smb-shares.json", "settings.json", "quota.json", "links.json", "requests.json", "notices.json", "versions.json", "twofactor.json", "apps.json", "oidc-key.pem",
-    "backup.json", "pwhistory.json", "file-usage.json", "audit.jsonl", "web-audit.log",
+    "auto-groups.json", "backup.json", "pwhistory.json", "file-usage.json", "audit.jsonl", "web-audit.log",
 ];
 const AREAS: [&str; 3] = ["homes", "groups", "shares"];
 
@@ -555,7 +555,7 @@ pub fn start_restore(app: &Shared, id: String, under: Option<String>, who: Strin
 async fn restore(app: &App, id: &str, under: Option<&str>) -> anyhow::Result<String> {
     let _content = app.backups.content.read().await;
     let m = manifest(app, id).await?;
-    ensure!(m.base_dn == app.dir.base, "this backup is from the directory {}, but this server uses {}; install with the same domain", m.base_dn, app.dir.base);
+    ensure!(m.base_dn == app.dir.base, "this backup is from the directory {}, but this server uses {}; install with `--base-dn {}`", m.base_dn, app.dir.base, m.base_dn);
     let _guard = app.write_lock.lock().await;
     let inside = |p: &str| under.is_none_or(|u| crate::shares::within(p, u));
     let mut failed: Vec<String> = vec![];
@@ -586,6 +586,8 @@ async fn restore(app: &App, id: &str, under: Option<&str>) -> anyhow::Result<Str
     progress(app, total, total);
 
     if under.is_none() {
+        // Rules for automatic groups that the backup does not have would not match its directory.
+        let _ = std::fs::remove_file(app.state.join(crate::autogroups::FILE));
         for blob in &m.state {
             let known = STATE_FILES.contains(&blob.name.as_str()) || (blob.name.starts_with("last-") && blob.name[5..].chars().all(|c| c.is_ascii_alphabetic()));
             if known {
@@ -604,6 +606,9 @@ async fn restore(app: &App, id: &str, under: Option<&str>) -> anyhow::Result<Str
             std::fs::write(app.dns.join("zone.tmp"), zone)?;
             std::fs::rename(app.dns.join("zone.tmp"), app.dns.join("zone.json"))?;
         }
+        crate::autogroups::sync(app).await.map_err(|e| anyhow::anyhow!(e.1))?;
+        // The backup may be from before the server's domain was changed.
+        crate::api::admin::adopt_domain(app)?;
         *app.settings.write().unwrap_or_else(|e| e.into_inner()) = crate::settings::Settings::load(&app.state);
         app.dir.apply_policy(&app.settings()).await?;
         app.sessions.clear();

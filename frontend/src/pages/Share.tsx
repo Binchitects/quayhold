@@ -4,6 +4,8 @@ import { api } from '../api';
 import type { Level, LinkInfo, Links, Principal, Security } from '../types';
 import { Dialog, Field, Loading, Tabs, useAction, useLoad, useToast } from '../ui';
 import { date } from '../format';
+import { useMe } from '../app';
+import { chosen, ExceptPicker, NOBODY } from '../except';
 
 const TABS = ['People and groups', 'Link', 'Request files'];
 const everyone = (p: { kind: string; name: string; display: string }) => (p.kind === 'g' && p.name === 'everyone' ? 'Everyone with an account' : p.display);
@@ -23,7 +25,10 @@ export function ShareDialog({ path, isDir, onClose }: { path: string; isDir: boo
 
 function People({ path, isDir }: { path: string; isDir: boolean }) {
   const { data, error, reload } = useLoad(() => api<Security>('GET', '/fs/security', undefined, { path }), [path]);
-  const principals = useLoad(() => api<Principal[]>('GET', '/principals'), []).data ?? [];
+  const known = useLoad(() => api<Principal[]>('GET', '/principals'), []);
+  const principals = known.data ?? [];
+  const me = useMe();
+  const [except, setExcept] = useState(NOBODY);
   const [who, setWho] = useState('');
   const [level, setLevel] = useState<Level>('read');
   const [days, setDays] = useState('');
@@ -34,7 +39,11 @@ function People({ path, isDir }: { path: string; isDir: boolean }) {
   const list = data.entries.filter(a => a.source === 'grant' && a.level !== 'none');
   const add = () => {
     const [kind, ...rest] = who.split(':');
-    set(kind, rest.join(':'), level, 'Shared', days ? Number(days) : null).then(() => setWho(''));
+    const done = () => { setWho(''); setExcept(NOBODY); known.reload(); };
+    if (kind !== 'except') return set(kind, rest.join(':'), level, 'Shared', days ? Number(days) : null).then(done);
+    let group = '';
+    return run(() => api<{ name: string }>('POST', '/admin/groups', { name: '', except }).then(g => { group = g.name; }), '')
+      .then(async ok => { if (ok) await set('g', group, level, 'Shared', days ? Number(days) : null).then(done); });
   };
   return (
     <div className="stack">
@@ -54,8 +63,11 @@ function People({ path, isDir }: { path: string; isDir: boolean }) {
         <select value={who} onChange={e => setWho(e.target.value)}>
           <option value="">Choose a person or group…</option>
           {principals.map(p => <option key={`${p.kind}:${p.name}`} value={`${p.kind}:${p.name}`}>{p.kind === 'g' ? 'Group · ' : ''}{everyone(p)}</option>)}
+          {me.admin && <option value="except:">Everyone except…</option>}
         </select>
       </Field>
+      {who === 'except:' && <ExceptPicker people={principals.filter(p => p.kind === 'u').map(p => ({ uid: p.name, name: p.display }))}
+        groups={principals.filter(p => p.kind === 'g' && p.name !== 'everyone' && p.display === p.name).map(p => p.name)} value={except} onChange={setExcept} />}
       <div className="grid2">
         <Field label="They can">
           <select value={level} onChange={e => setLevel(e.target.value as Level)}>
@@ -67,7 +79,7 @@ function People({ path, isDir }: { path: string; isDir: boolean }) {
         <Field label="For how many days" hint="Empty means until you stop it."><input type="number" min="1" max="3650" value={days} onChange={e => setDays(e.target.value)} /></Field>
       </div>
       {!isDir && level === 'modify' && <p className="note">Some programs save by replacing the file, which needs access to its folder. Share the folder if they must edit it with such a program.</p>}
-      <button className="btn primary" disabled={!who} onClick={add}><Plus size={16} />Share</button>
+      <button className="btn primary" disabled={!who || (who === 'except:' && !chosen(except))} onClick={add}><Plus size={16} />Share</button>
     </div>
   );
 }

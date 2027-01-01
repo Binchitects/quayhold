@@ -160,6 +160,13 @@ pub async fn run(app: Shared) {
         if last_sweep.elapsed() >= Duration::from_secs(20) {
             last_sweep = Instant::now();
             sweep_accounts(&app).await;
+            // Catches anything an interrupted change left behind.
+            {
+                let _guard = app.write_lock.lock().await;
+                if let Err(e) = crate::autogroups::sync(&app).await {
+                    eprintln!("automatic groups: {}", e.1);
+                }
+            }
         }
         if last_prune.elapsed() >= Duration::from_secs(3600) {
             last_prune = Instant::now();

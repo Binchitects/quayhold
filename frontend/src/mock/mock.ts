@@ -28,10 +28,10 @@ const directory: DirectoryData = {
     user('nina', 'Nina Kowalski', { state: 'disabled', disabled: true, lastLogin: null }),
   ],
   groups: [
-    { name: 'admins', dn: '', description: 'Full control of the server', members: ['admin'], builtin: true, hasFolder: false },
-    { name: 'everyone', dn: '', description: 'Everyone with an account', members: ['admin', 'amelia', 'jonas'], builtin: true, hasFolder: false },
-    { name: 'design', dn: '', description: 'Design team', members: ['amelia'], builtin: false, hasFolder: true },
-    { name: 'finance', dn: '', description: 'Finance and accounting', members: ['jonas'], builtin: false, hasFolder: true },
+    { name: 'admins', dn: '', description: 'Full control of the server', members: ['admin'], builtin: true, hasFolder: false, except: null, label: null },
+    { name: 'everyone', dn: '', description: 'Everyone with an account', members: ['admin', 'amelia', 'jonas'], builtin: true, hasFolder: false, except: null, label: null },
+    { name: 'design', dn: '', description: 'Design team', members: ['amelia'], builtin: false, hasFolder: true, except: null, label: null },
+    { name: 'finance', dn: '', description: 'Finance and accounting', members: ['jonas'], builtin: false, hasFolder: true, except: null, label: null },
   ],
 };
 

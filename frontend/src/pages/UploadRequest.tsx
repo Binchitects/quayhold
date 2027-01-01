@@ -1,11 +1,12 @@
 import { useRef, useState, type DragEvent, type FormEvent } from 'react';
 import { Check, FolderClosed, Upload, X } from 'lucide-react';
-import { api, ApiError, uploadTo } from '../api';
+import { api, ApiError, uploadTo, type Progress } from '../api';
+import { percent, transferText } from '../transfer';
 import type { RequestInfo } from '../types';
 import { Field, Loading, useLoad } from '../ui';
 import { bytes, date } from '../format';
 
-type Sent = { name: string; value: number; error?: string };
+type Sent = { name: string; at?: Progress; done?: boolean; error?: string };
 
 /** What someone holding an upload request sees: they can add files and see nothing else. */
 export function UploadRequest({ token }: { token: string }) {
@@ -29,9 +30,9 @@ export function UploadRequest({ token }: { token: string }) {
     setBusy(true);
     for (const file of files) {
       const put = (s: Partial<Sent>) => setSent(list => [...list.slice(0, -1), { ...list[list.length - 1], ...s }]);
-      setSent(list => [...list, { name: file.name, value: 0 }]);
+      setSent(list => [...list, { name: file.name }]);
       if (data && file.size > data.maxFile) { put({ error: `Files can be at most ${bytes(data.maxFile)} each.` }); continue; }
-      await uploadTo(`${base}/upload`, { name: file.name }, file, value => put({ value })).then(() => put({ value: 1 }), e => put({ error: (e as Error).message }));
+      await uploadTo(`${base}/upload`, { name: file.name }, file, at => put({ at })).then(() => put({ done: true }), e => put({ error: (e as Error).message }));
     }
     setBusy(false);
     reload();
@@ -61,8 +62,8 @@ export function UploadRequest({ token }: { token: string }) {
           </div>
           {sent.length > 0 && <ul className="card members sent" aria-live="polite">{sent.map((s, i) => (
             <li key={i}>
-              {s.error ? <X size={17} /> : s.value === 1 ? <Check size={17} /> : <Upload size={17} />}
-              <span><strong>{s.name}</strong><small>{s.error ?? (s.value === 1 ? 'Sent' : `${Math.round(s.value * 100)}%`)}</small></span>
+              {s.error ? <X size={17} /> : s.done ? <Check size={17} /> : <Upload size={17} />}
+              <span><strong>{s.name}</strong><small>{s.error ?? (s.done ? 'Sent' : s.at ? `${Math.floor(percent(s.at))}% · ${transferText(s.at)}` : 'Starting…')}</small></span>
             </li>
           ))}</ul>}
         </>

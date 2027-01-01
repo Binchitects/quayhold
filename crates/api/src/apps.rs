@@ -235,6 +235,24 @@ pub async fn list(State(app): State<Shared>, auth: Auth) -> Res<Json<Value>> {
     Ok(Json(json!({ "apps": apps, "domain": app.domain, "issuer": app.issuer() })))
 }
 
+/// Sign-in return addresses that name a host under the old domain get the new one.
+pub fn domain_changed(app: &App, old: &str, new: &str) -> Result<()> {
+    let mut all = load(app)?;
+    let mut changed = false;
+    for uri in all.iter_mut().flat_map(|e| &mut e.redirect_uris) {
+        let Some((scheme, rest)) = uri.split_once("://") else { continue };
+        let end = rest.find([':', '/', '?']).unwrap_or(rest.len());
+        let (host, tail) = rest.split_at(end);
+        let Some(label) = host.strip_suffix(old).filter(|l| l.is_empty() || l.ends_with('.')) else { continue };
+        *uri = format!("{scheme}://{label}{new}{tail}");
+        changed = true;
+    }
+    if changed {
+        save(app, &all)?;
+    }
+    Ok(())
+}
+
 /// The record that gives the app its name.
 fn name_app(app: &App, e: &Entry) -> Res<()> {
     let mut zone = admin::load_zone(app);
@@ -244,7 +262,7 @@ fn name_app(app: &App, e: &Entry) -> Res<()> {
         if zone.records.iter().any(|r| r.name == host) {
             return Err(Error::bad(format!("{host} already has a DNS record. Delete it first or choose another name.")));
         }
-        zone.records.push(admin::Record { name: host, kind: "A".into(), value: app.smb_host.clone() });
+        zone.records.push(admin::Record { name: host, kind: "A".into(), value: app.smb_host.clone(), ttl: None });
     }
     admin::save_zone(app, &zone)
 }

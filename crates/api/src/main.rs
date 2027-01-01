@@ -5,6 +5,7 @@ mod api;
 mod apps;
 mod audit;
 mod auth;
+mod autogroups;
 mod backup;
 mod directory;
 mod fsops;
@@ -222,6 +223,8 @@ fn routes() -> Router<Shared> {
         .route("/admin/events", get(audit::events))
         .route("/admin/events.csv", get(audit::csv))
         .route("/admin/dns", get(admin::dns).post(admin::dns_add).delete(admin::dns_delete))
+        .route("/admin/dns/zones", post(admin::zone_add))
+        .route("/admin/dns/zones/{name}", axum::routing::delete(admin::zone_delete))
         .route("/admin/directory", get(directory::all))
         .route("/admin/directory.ldif", get(directory::ldif))
         .route("/admin/entry", get(directory::entry))
@@ -275,6 +278,7 @@ async fn main() -> Result<()> {
     });
     audit::migrate(&app);
     api::admin::seed_dns(&app)?;
+    api::admin::adopt_domain(&app)?;
     oidc::ensure_key(&app)?;
     tokio::spawn(maintenance::run(app.clone()));
     tokio::spawn(quota::run(app.clone()));

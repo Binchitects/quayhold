@@ -106,10 +106,11 @@ pub async fn change_password(State(app): State<Shared>, auth: Auth, Json(f): Jso
 pub async fn principals(State(app): State<Shared>, _auth: Auth) -> Res<Json<Value>> {
     let users = app.dir.users().await?;
     let groups = app.dir.groups().await?;
+    let auto = crate::autogroups::load(&app)?;
     let list: Vec<Value> = users
         .iter()
         .map(|u| json!({ "kind": "u", "name": u.uid, "display": u.name }))
-        .chain(groups.iter().map(|g| json!({ "kind": "g", "name": g.cn, "display": g.cn })))
+        .chain(groups.iter().map(|g| json!({ "kind": "g", "name": g.cn, "display": auto.get(&g.cn).map_or_else(|| g.cn.clone(), |e| e.label()) })))
         .collect();
     Ok(Json(json!(list)))
 }

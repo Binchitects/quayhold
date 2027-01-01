@@ -5,7 +5,8 @@ import {
 } from 'lucide-react';
 import { ShareDialog } from './Share';
 import { DeletedDialog, VersionsTab } from './History';
-import { api, link, upload } from '../api';
+import { api, link, upload, type Progress } from '../api';
+import { percent, transferText } from '../transfer';
 import { navigate } from '../router';
 import { useMe } from '../app';
 import type { Entry, Listing, Notices } from '../types';
@@ -36,7 +37,7 @@ export function Files({ path }: { path: string }) {
   const [menu, setMenu] = useState<MenuState>(null);
   const [ask, setAsk] = useState<Ask>();
   const [drag, setDrag] = useState(false);
-  const [progress, setProgress] = useState<{ name: string; value: number }>();
+  const [progress, setProgress] = useState<{ name: string; count: string; at: Progress }>();
   const watches = useLoad(() => api<Notices>('GET', '/notices'), [path]);
   const watched = !!watches.data?.watches.includes(path);
   const input = useRef<HTMLInputElement>(null);
@@ -55,9 +56,12 @@ export function Files({ path }: { path: string }) {
 
   async function send(files: FileList | File[]) {
     if (!data?.canWrite) return toast('You cannot add files here.', true);
-    for (const file of Array.from(files)) {
-      setProgress({ name: file.name, value: 0 });
-      await run(() => upload(path, file, value => setProgress({ name: file.name, value })));
+    const list = Array.from(files);
+    for (const [i, file] of list.entries()) {
+      const count = list.length > 1 ? ` (${i + 1} of ${list.length})` : '';
+      const put = (at: Progress) => setProgress({ name: file.name, count, at });
+      put({ sent: 0, total: file.size, rate: null, left: null });
+      await run(() => upload(path, file, put));
     }
     setProgress(undefined);
     reload();
@@ -121,7 +125,11 @@ export function Files({ path }: { path: string }) {
         {parts.length >= 2 && <button className="btn" onClick={() => setAsk({ type: 'props', path, tab: 'Security' })}><UsersRound size={16} />Permissions</button>}
       </div>
 
-      {progress && <div className="progress" role="status"><span>Uploading {progress.name}</span><div><i style={{ width: `${progress.value * 100}%` }} /></div></div>}
+      {progress && <div className="progress" role="status">
+        <span>Uploading {progress.name}{progress.count}</span>
+        <div><i style={{ width: `${percent(progress.at)}%` }} /></div>
+        <small aria-live="off">{transferText(progress.at)}</small>
+      </div>}
 
       <div className={drag ? 'card drop' : 'card'} onClick={e => { if (e.target === e.currentTarget) setSelected([]); }}>
         {!data ? <Loading error={error} /> : entries.length === 0 ? (

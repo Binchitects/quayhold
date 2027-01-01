@@ -34,6 +34,7 @@ if sys.argv[1] == "seed":
     check("before: alice shares proj with bob", alice.share("homes/alice/proj", "u:bob", "read")[0] == 204)
     ok, out = smb_ok("projects", "bob", PW["bob"], "put /files/a.txt plan.txt")
     check("before: bob writes the named share", ok, out)
+    check("before: a DNS record", admin.api("POST", "/admin/dns", {"name": "printer", "kind": "A", "value": "192.0.2.50"})[0] == 201)
     check("before: alice makes a link", alice.api("POST", "/links", {"path": "homes/alice/proj"})[0] == 200)
 else:
     admin = admin_session()
@@ -56,6 +57,13 @@ else:
     check("after: SMB still follows the permissions", ok, out)
     ok, out = smb_ok("users", "bob", PW["bob"], "cd alice/proj; put /files/a.txt no.txt")
     check("after: read access is still read-only", not ok, out)
+    dig = lambda name: cli("dig", "@" + HOST, "-p", str(DNSP), "+short", name)[1].strip()
+    check("after: the DNS record still resolves", eventually(lambda: dig(f"printer.{env['DOMAIN']}") == "192.0.2.50", 20))
+    check("after: another domain can be added", admin.api("POST", "/admin/dns/zones", {"name": "new.test"})[0] == 201
+          and admin.api("POST", "/admin/dns", {"zone": "new.test", "name": "@", "kind": "A", "value": "192.0.2.60"})[0] == 201
+          and eventually(lambda: dig("new.test") == "192.0.2.60", 20))
+    s, b = admin.api("POST", "/admin/groups", {"name": "", "except": {"users": ["alice"]}})
+    check("after: an automatic group holds the existing users", s == 201 and any(g["name"] == b["name"] and set(g["members"]) == {"admin", "bob"} for g in admin.get("/admin/directory")[1]["groups"]), b)
     s, events = admin.get("/admin/events", action="user-create")
     check("after: audit history kept", events["total"] >= 2, events)
     st = admin.get("/admin/storage")[1]

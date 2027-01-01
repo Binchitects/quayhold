@@ -7,6 +7,7 @@ import type { Attributes, DirectoryData, Group, Ou, User, UserState } from '../t
 import { Avatar, CheckBox, Confirm, ContextMenu, Dialog, Empty, Field, Loading, Tabs, useAction, useLoad, type MenuItem, type MenuState } from '../ui';
 import { date, dateTime } from '../format';
 import { useMe } from '../app';
+import { chosen, ExceptPicker, NOBODY } from '../except';
 
 const STATE: Record<UserState, [string, string]> = {
   active: ['Enabled', 'good'], disabled: ['Disabled', 'bad'], locked: ['Locked out', 'warn'], expired: ['Expired', 'bad'], mustChange: ['Must change password', 'warn'],
@@ -114,7 +115,7 @@ export function Directory() {
               <thead><tr><th>Name</th><th>Type</th><th>Status</th><th aria-label="Actions" /></tr></thead>
               <tbody>
                 {ous.map(o => row(o.dn, <span className="obj"><Building2 size={17} /></span>, o.name, o.description || 'Organisational unit', 'Unit', null, () => setAt(o.dn), ouMenu(o)))}
-                {groups.map(g => row(`g:${g.name}`, <span className="obj"><UsersRound size={17} /></span>, g.name, g.description, 'Security group', <span className="muted">{g.members.length} member{g.members.length === 1 ? '' : 's'}</span>, () => setAsk({ type: 'group', name: g.name }), groupMenu(g)))}
+                {groups.map(g => row(`g:${g.name}`, <span className="obj"><UsersRound size={17} /></span>, g.name, g.label ?? g.description, g.except ? 'Automatic group' : 'Security group', <span className="muted">{g.members.length} member{g.members.length === 1 ? '' : 's'}</span>, () => setAsk({ type: 'group', name: g.name }), groupMenu(g)))}
                 {users.map(u => row(`u:${u.uid}`, <Avatar name={u.name} />, u.name, [u.uid, u.title].filter(Boolean).join(' · '), 'User', <StateBadge state={u.state} />, () => setAsk({ type: 'user', uid: u.uid }), userMenu(u)))}
               </tbody>
             </table>
@@ -126,7 +127,7 @@ export function Directory() {
       {ask?.type === 'user' && data.users.find(u => u.uid === ask.uid) && <UserProperties user={data.users.find(u => u.uid === ask.uid)!} data={data} first={ask.tab ?? 'General'} onClose={close} act={act} />}
       {ask?.type === 'group' && data.groups.find(g => g.name === ask.name) && <GroupProperties group={data.groups.find(g => g.name === ask.name)!} users={data.users} onClose={close} act={act} />}
       {ask?.type === 'newUser' && <NewUser ou={current?.dn ?? data.root} ous={data.ous} onClose={close} act={act} />}
-      {ask?.type === 'newGroup' && <NewGroup onClose={close} act={act} />}
+      {ask?.type === 'newGroup' && <NewGroup data={data} onClose={close} act={act} />}
       {ask?.type === 'newOu' && <NewOu parent={current?.dn ?? data.root} ous={data.ous} onClose={close} act={act} />}
       {ask?.type === 'ou' && <OuProperties ou={data.ous.find(o => o.dn === ask.dn)!} onClose={close} act={act} />}
       {ask?.type === 'password' && <ResetPassword uid={ask.uid} onClose={close} act={act} />}
@@ -195,12 +196,12 @@ function UserProperties({ user, data, first, onClose, act }: { user: User; data:
       {tab === 'Member Of' && <div className="stack">
         <ul className="members">
           {user.groups.map(g => (
-            <li key={g}><span className="obj"><UsersRound size={16} /></span><span><strong>{g}</strong><small>{data.groups.find(x => x.name === g)?.description}</small></span>
-              {g !== 'everyone' && !(g === 'admins' && self) && <button className="btn small ghost" onClick={() => member(g, false)}>Remove</button>}</li>
+            <li key={g}><span className="obj"><UsersRound size={16} /></span><span><strong>{g}</strong><small>{data.groups.find(x => x.name === g)?.label ?? data.groups.find(x => x.name === g)?.description}</small></span>
+              {g !== 'everyone' && !(g === 'admins' && self) && !data.groups.find(x => x.name === g)?.except && <button className="btn small ghost" onClick={() => member(g, false)}>Remove</button>}</li>
           ))}
         </ul>
         <div className="row">
-          <select value={joining} onChange={e => setJoining(e.target.value)} aria-label="Group"><option value="">Add to a group…</option>{data.groups.filter(g => !user.groups.includes(g.name)).map(g => <option key={g.name}>{g.name}</option>)}</select>
+          <select value={joining} onChange={e => setJoining(e.target.value)} aria-label="Group"><option value="">Add to a group…</option>{data.groups.filter(g => !user.groups.includes(g.name) && !g.except).map(g => <option key={g.name}>{g.name}</option>)}</select>
           <button className="btn" disabled={!joining} onClick={() => member(joining, true).then(() => setJoining(''))}><Plus size={16} />Add</button>
         </div>
       </div>}
@@ -286,17 +287,32 @@ function NewUser({ ou, ous, onClose, act }: { ou: string; ous: Ou[]; onClose: ()
   );
 }
 
-function NewGroup({ onClose, act }: { onClose: () => void; act: Act }) {
+function NewGroup({ data, onClose, act }: { data: DirectoryData; onClose: () => void; act: Act }) {
+  const [auto, setAuto] = useState(false);
   const [name, setName] = useState('');
   const [description, setDescription] = useState('');
   const [folder, setFolder] = useState(true);
+  const [except, setExcept] = useState(NOBODY);
+  const ready = auto ? chosen(except) : !!name;
+  const create = () => act(() => api('POST', '/admin/groups', auto ? { name: '', except } : { name, description, folder }), 'Group created').then(ok => ok && onClose());
   return (
     <Dialog title="New group" icon={<UsersRound size={20} />} onClose={onClose} width={440}
-      footer={buttons(onClose, <button className="btn primary" disabled={!name} onClick={() => act(() => api('POST', '/admin/groups', { name, description, folder }), 'Group created').then(ok => ok && onClose())}>Create group</button>)}>
+      footer={buttons(onClose, <button className="btn primary" disabled={!ready} onClick={create}>Create group</button>)}>
       <div className="stack">
-        <Field label="Group name"><input autoFocus value={name} onChange={e => setName(e.target.value.toLowerCase())} /></Field>
-        <Field label="Description"><input value={description} onChange={e => setDescription(e.target.value)} /></Field>
-        <CheckBox label="Create a shared folder for this group" checked={folder} onChange={setFolder} />
+        <Field label="Kind">
+          <select value={auto ? 'auto' : 'normal'} onChange={e => setAuto(e.target.value === 'auto')}>
+            <option value="normal">Group with members I choose</option>
+            <option value="auto">Everyone except…</option>
+          </select>
+        </Field>
+        {auto ? <>
+          <p className="muted">The group fills itself: everyone with an account, now and later, apart from those you tick.</p>
+          <ExceptPicker people={data.users} groups={data.groups.filter(g => g.name !== 'everyone' && !g.except).map(g => g.name)} value={except} onChange={setExcept} />
+        </> : <>
+          <Field label="Group name"><input autoFocus value={name} onChange={e => setName(e.target.value.toLowerCase())} /></Field>
+          <Field label="Description"><input value={description} onChange={e => setDescription(e.target.value)} /></Field>
+          <CheckBox label="Create a shared folder for this group" checked={folder} onChange={setFolder} />
+        </>}
       </div>
     </Dialog>
   );
@@ -310,7 +326,7 @@ function GroupProperties({ group, users, onClose, act }: { group: Group; users: 
   const url = `/admin/groups/${encodeURIComponent(group.name)}`;
   const member = (uid: string, add: boolean) => act(() => api('PUT', `${url}/members`, { [add ? 'add' : 'remove']: [uid] }), add ? 'Member added' : 'Member removed');
   return (
-    <Dialog title={`${group.name} Properties`} subtitle="Security group" icon={<UsersRound size={20} />} onClose={onClose}
+    <Dialog title={`${group.name} Properties`} subtitle={group.label ?? 'Security group'} icon={<UsersRound size={20} />} onClose={onClose}
       footer={buttons(onClose, <button className="btn primary" disabled={description === group.description} onClick={() => act(() => api('PATCH', url, { description }), 'Saved').then(ok => ok && onClose())}>Apply</button>)}>
       <Tabs tabs={['General', 'Members']} value={tab} onChange={setTab} />
       {tab === 'General' ? <div className="stack">
@@ -322,14 +338,14 @@ function GroupProperties({ group, users, onClose, act }: { group: Group; users: 
           {group.members.map(uid => {
             const u = users.find(x => x.uid === uid);
             return <li key={uid}><Avatar name={u?.name ?? uid} size={30} /><span><strong>{u?.name ?? uid}</strong><small>{uid}</small></span>
-              {group.name !== 'everyone' && !(group.name === 'admins' && uid === me.uid) && <button className="btn small ghost" onClick={() => member(uid, false)}>Remove</button>}</li>;
+              {group.name !== 'everyone' && !group.except && !(group.name === 'admins' && uid === me.uid) && <button className="btn small ghost" onClick={() => member(uid, false)}>Remove</button>}</li>;
           })}
           {group.members.length === 0 && <li className="muted">No members yet.</li>}
         </ul>
-        <div className="row">
+        {group.except ? <p className="muted">{group.label}. The list follows accounts and groups by itself.</p> : <div className="row">
           <select value={adding} onChange={e => setAdding(e.target.value)} aria-label="Member"><option value="">Add a member…</option>{users.filter(u => !group.members.includes(u.uid)).map(u => <option key={u.uid} value={u.uid}>{u.name}</option>)}</select>
           <button className="btn" disabled={!adding} onClick={() => member(adding, true).then(() => setAdding(''))}><Plus size={16} />Add</button>
-        </div>
+        </div>}
       </div>}
     </Dialog>
   );

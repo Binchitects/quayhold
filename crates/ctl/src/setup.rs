@@ -232,7 +232,7 @@ pub fn wait_running(root: &Root, timeout: Duration) -> Result<bool> {
 }
 
 fn write_env(root: &Root, domain: &str, ip: IpAddr, flags: &Flags, project: &str, version: &str) -> Result<()> {
-    let base: Vec<String> = domain.split('.').map(|l| format!("dc={l}")).collect();
+    let base = base_dn(flags, domain)?;
     let port = |flag: &str, default: &str| -> Result<String> {
         let v = flags.get(flag).unwrap_or(default).to_string();
         v.parse::<u16>().ok().filter(|p| *p > 0).with_context(|| format!("--{flag} must be a port number"))?;
@@ -250,7 +250,7 @@ fn write_env(root: &Root, domain: &str, ip: IpAddr, flags: &Flags, project: &str
          # Virus scanning of uploads (needs about 3 GB of memory): qhctl config set ANTIVIRUS=on\n\
          ANTIVIRUS=off\nCOMPOSE_PROFILES=\n\
          # Internal object store for file versions and backups\n{}",
-        base.join(","),
+        base,
         secret(),
         secret(),
         port("http-port", "80")?,
@@ -266,8 +266,22 @@ fn write_env(root: &Root, domain: &str, ip: IpAddr, flags: &Flags, project: &str
 
 fn parse_domain(flags: &Flags) -> Result<String> {
     let domain = flags.get("domain").unwrap_or("quayhold.home.arpa").to_lowercase();
-    ensure!(domain.split('.').all(|l| !l.is_empty() && l.chars().all(|c| c.is_ascii_alphanumeric() || c == '-')), "invalid domain");
+    ensure!(valid_domain(&domain), "invalid domain");
     Ok(domain)
+}
+
+pub fn valid_domain(domain: &str) -> bool {
+    domain.len() <= 253 && domain.split('.').all(|l| !l.is_empty() && l.len() <= 63 && l.chars().all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '-'))
+}
+
+/// The directory's base, needed to restore a backup of a server whose domain was changed.
+fn base_dn(flags: &Flags, domain: &str) -> Result<String> {
+    let Some(base) = flags.get("base-dn") else {
+        return Ok(domain.split('.').map(|l| format!("dc={l}")).collect::<Vec<_>>().join(","));
+    };
+    let ok = base.split(',').all(|p| p.strip_prefix("dc=").is_some_and(|l| !l.is_empty() && l.chars().all(|c| c.is_ascii_alphanumeric() || c == '-')));
+    ensure!(ok, "--base-dn looks like dc=office,dc=home,dc=arpa");
+    Ok(base.to_string())
 }
 
 /// The Compose project name. Docker Compose accepts only lowercase names.
@@ -316,6 +330,7 @@ pub fn install(root: &Root, flags: &Flags) -> Result<()> {
     };
     let domain = parse_domain(flags)?;
     let project = parse_project(flags)?;
+    base_dn(flags, &domain)?;
     let service = !flags.has("no-service");
 
     let fresh = !root.0.exists() || std::fs::read_dir(&root.0).map(|mut d| d.next().is_none()).unwrap_or(false);

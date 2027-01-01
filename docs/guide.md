@@ -22,7 +22,7 @@ The host needs Docker Engine with the Compose plugin, and systemd for the boot s
 Docker itself is not included. Copy the installer file over and, as root:
 
 ```bash
-sudo ./quayhold-installer-0.5.2 install --lan-ip 192.168.1.10
+sudo ./quayhold-installer-0.6.0 install --lan-ip 192.168.1.10
 ```
 
 `--lan-ip` is optional (it is detected). This unpacks and checks the payload, loads the
@@ -59,14 +59,40 @@ qhctl config set HTTPS_PORT=8443 DNS_FORWARDER=10.0.0.2   # validates, applies, 
 
 `status` exits non-zero when anything is wrong, so it works in a monitoring script.
 `config set` accepts the ports, `BIND_IP`, `LAN_IP` (also issues a new certificate),
-`DNS_FORWARDER`, `NETBIOS_NAME`, `WORKGROUP`, `ANTIVIRUS` (see [Virus scanning](#virus-scanning)) and `BACKUP_DIR` (an existing folder, full path). `DOMAIN` cannot be changed after installation.
+`DNS_FORWARDER`, `NETBIOS_NAME`, `WORKGROUP`, `ANTIVIRUS` (see [Virus scanning](#virus-scanning)) and `BACKUP_DIR` (an existing folder, full path). `DOMAIN` is covered in [Changing the domain](#changing-the-domain).
+
+## DNS
+
+Under **DNS manager** an administrator adds domains and records. The server's own domain is always
+there; **New domain** adds any other name, including reverse zones such as
+`1.168.192.in-addr.arpa`. Record types are A, AAAA, CNAME, MX, TXT, SRV, NS and PTR, each with an
+optional TTL. A name of `@` means the domain itself, and `*` answers for every name that has no
+records of its own.
+
+Computers see these records when they use this server for DNS. Names outside all listed domains go
+to `DNS_FORWARDER`, or are refused when it is empty. A domain listed here is answered only from its
+records, so adding a public domain hides the public one from these computers.
+
+## Changing the domain
+
+```sh
+sudo qhctl config set DOMAIN=office.home.arpa
+```
+
+The server issues a new certificate from the same CA, so clients need no new certificate. Records
+and app addresses under the old name move to the new one. Afterwards:
+
+- use the new address in browsers, network drives and DNS-over-TLS clients;
+- give apps that sign in through Quayhold the new issuer and addresses.
+
+The directory keeps its base (`dc=…`), so LDAP programs need no change of base.
 
 ## Upgrade
 
 Copy a newer installer file over and run it:
 
 ```bash
-sudo ./quayhold-installer-0.5.2 upgrade
+sudo ./quayhold-installer-0.6.0 upgrade
 ```
 
 Settings, passwords, certificates, the CA and all data are kept. The settings are saved to
@@ -87,7 +113,7 @@ re-issues a missing or mismatched server certificate from the CA, reloads missin
 from `/opt/quayhold/payload`, and starts stopped services. If `.env` or the CA is missing it
 stops and tells you: those hold the secrets for existing data and are never regenerated;
 restore them from your backup. To repair a damaged `payload/` as well, run the installer file
-of the same version: `sudo ./quayhold-installer-0.5.2 repair`.
+of the same version: `sudo ./quayhold-installer-0.6.0 repair`.
 
 ## Uninstall
 
@@ -148,7 +174,7 @@ smbclient //192.168.1.10/home -U alice -m SMB3 --client-protection=encrypt
 | Security policy | Like *Local Security Policy*: password, lockout, file server, audit |
 | Event viewer | Web, administration and network drive events, with CSV export |
 | Sessions | Web sessions, network drive sessions and open files, with disconnect |
-| DNS manager | Records in the local zone |
+| DNS manager | Domains and their records |
 
 ## Permissions
 
@@ -203,6 +229,18 @@ browsing, read-only for everyone, allowed computers, user limit, on/off.
 Everything is on OpenLDAP + Samba (ldapsam). This gives Active Directory-style
 *administration*, not an Active Directory domain: there is no Kerberos, domain join, Group
 Policy or nested groups.
+
+### Everyone except…
+
+An administrator can make a group that holds everyone apart from chosen people and groups: pick
+**New group** → **Everyone except…** under *Users and groups*, or **Everyone except…** when sharing.
+The server names it (`everyone-except-alice`) and keeps its members up to date as accounts and
+groups change. It works like any group on the web, on network drives and in the app portal.
+
+- Its members cannot be edited by hand.
+- A group that another one leaves out cannot be deleted until the automatic group is deleted.
+- A deleted account is dropped from the rules, so a new account with the same name is not left out.
+- Leaving someone out does not take away access they have through their own entry or another group.
 
 - **Users**: General, Account, Organization, Member Of, Object and Attributes tabs; reset
   password, disable, unlock, move between units, CSV import and export.
@@ -304,7 +342,7 @@ sudo qhctl config set BACKUP_DIR=/mnt/backup-disk/quayhold
 
 That folder holds every file and the password hashes, unencrypted: protect it accordingly.
 
-**Restoring onto a new machine:** install with the same `--domain`, set `BACKUP_DIR` to the
+**Restoring onto a new machine:** install with the same `--domain` (if the domain was changed, also `--base-dn` with the directory base the restore names), set `BACKUP_DIR` to the
 folder, sign in with the new administrator password, open **Versions and backup**, and choose
 *Restore everything*. Afterwards all passwords, the administrator's too, are those of the day of
 the backup. Certificates are new, so clients must trust the new `ca.crt` (or copy the old
@@ -472,4 +510,5 @@ and runs the end-to-end tests. `tests/upgrade.sh <old installer>` checks that an
 - Web sessions are kept in memory: restarting `api` signs everyone out.
 - SMB read access is not audited (opens are, individual reads are not).
 - A password lifetime counts from each account's last password change, so turning it on can expire old passwords at once.
-- The DNS server answers from its record list only. It has no zone transfers or DNSSEC.
+- The DNS server answers from its record lists only. It has no zone transfers, DNSSEC or delegation
+  of a subdomain to another server.
