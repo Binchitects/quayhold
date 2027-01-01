@@ -233,14 +233,32 @@ Policy or nested groups.
 
 ### Everyone except…
 
-An administrator can make a group that holds everyone apart from chosen people and groups: pick
-**New group** → **Everyone except…** under *Users and groups*, or **Everyone except…** when sharing.
-The server names it (`everyone-except-alice`) and keeps its members up to date as accounts and
-groups change. It works like any group on the web, on network drives and in the app portal.
+The server keeps a group `everyone-except-<name>` for every user and for every group, holding
+everyone else with an account. It is created with its user or group, removed with it (together with
+the access given to it) and its members change as soon as accounts or memberships do. Use them when
+sharing, in the app portal, or from other programs over LDAP:
+
+```sh
+LDAPTLS_CACERT=ca.crt ldapsearch -H ldaps://<server>:636 \
+  -D uid=<account>,ou=people,<base> -W -b ou=groups,<base> "(cn=everyone-except-alice)" memberUid
+```
+
+`<base>` is `LDAP_BASE_DN` in the installation's `.env`. Members are listed by user name in
+`memberUid`; disabled accounts stay listed, so a program should still verify the password.
+
+The list of groups given to published apps and single sign-on leaves these out, to keep it short.
+Ask LDAP for them instead. Access rules in the app portal work with them as with any group.
+
+To leave out several at once, an administrator picks **New group** → **Everyone except…** under
+*Users and groups*, or **Everyone except several…** when sharing.
+
+A user and a group cannot be given the same name. Where an older server already has both, the
+group's one is `everyone-except-group-<name>`. With many accounts these groups make the directory
+large (each account is in nearly all of them); they are meant for up to a few hundred accounts.
 
 - Its members cannot be edited by hand.
-- A group that another one leaves out cannot be deleted until the automatic group is deleted.
-- A deleted account is dropped from the rules, so a new account with the same name is not left out.
+- A group that a several-way group leaves out cannot be deleted until that one is deleted.
+- A deleted account is dropped from several-way rules, so a new account with the same name is not left out.
 - Leaving someone out does not take away access they have through their own entry or another group.
 
 - **Users**: General, Account, Organization, Member Of, Object and Attributes tabs; reset
@@ -306,7 +324,7 @@ event, text, level and date; export CSV.
 
 ## LDAP for other applications
 
-`ldaps://<server>:636`, base `dc=qc,dc=home`. Users are under `ou=people`, groups are
+`ldaps://<server>:636`, base `dc=quayhold,dc=home,dc=arpa` for the default domain. Users are under `ou=people`, groups are
 `posixGroup` entries under `ou=groups`. Any user can read the directory except password
 hashes.
 

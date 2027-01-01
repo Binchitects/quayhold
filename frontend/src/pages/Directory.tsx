@@ -15,6 +15,8 @@ const STATE: Record<UserState, [string, string]> = {
 export const StateBadge = ({ state }: { state: UserState }) => <span className={`pill ${STATE[state][1]}`}>{STATE[state][0]}</span>;
 
 const GROUPS = '#groups';
+/** The server's own "everyone except" group of each user and group, kept apart so as not to crowd the rest. */
+const AUTO = '#auto';
 type Ask =
   | { type: 'newUser' } | { type: 'newGroup' } | { type: 'newOu' } | { type: 'import' }
   | { type: 'user'; uid: string; tab?: string } | { type: 'group'; name: string } | { type: 'ou'; dn: string }
@@ -40,7 +42,8 @@ export function Directory() {
   const matches = (...s: string[]) => s.some(x => x.toLowerCase().includes(q));
   const ous = q ? [] : data.ous.filter(o => o.parent === here);
   const users = data.users.filter(u => q ? matches(u.uid, u.name, u.mail, u.department) : u.ou === here);
-  const groups = q ? data.groups.filter(g => matches(g.name, g.description)) : here === GROUPS ? data.groups : [];
+  const groups = q ? data.groups.filter(g => matches(g.name, g.description, g.label ?? ''))
+    : here === GROUPS || here === AUTO ? data.groups.filter(g => g.managed === (here === AUTO)) : [];
   const current = data.ous.find(o => o.dn === here);
 
   const userMenu = (u: User): MenuItem[] => [
@@ -59,7 +62,7 @@ export function Directory() {
   ];
   const groupMenu = (g: Group): MenuItem[] => [
     { label: 'Properties', icon: <Info size={16} />, onClick: () => setAsk({ type: 'group', name: g.name }) },
-    ...(g.builtin ? [] : ['sep' as const, { label: 'Delete', icon: <Trash2 size={16} />, danger: true, onClick: () => setAsk({ type: 'confirm', title: `Delete group ${g.name}?`, message: 'Its group folder is moved to the archive and its permissions are removed.', action: 'Delete', run: () => api('DELETE', `/admin/groups/${encodeURIComponent(g.name)}`), done: 'Group deleted' }) } as MenuItem]),
+    ...(g.builtin || g.managed ? [] : ['sep' as const, { label: 'Delete', icon: <Trash2 size={16} />, danger: true, onClick: () => setAsk({ type: 'confirm', title: `Delete group ${g.name}?`, message: 'Its group folder is moved to the archive and its permissions are removed.', action: 'Delete', run: () => api('DELETE', `/admin/groups/${encodeURIComponent(g.name)}`), done: 'Group deleted' }) } as MenuItem]),
   ];
   const ouMenu = (o: Ou): MenuItem[] => [
     { label: 'Properties', icon: <Info size={16} />, onClick: () => setAsk({ type: 'ou', dn: o.dn }) },
@@ -105,7 +108,8 @@ export function Directory() {
         <div className="card tree" role="tree">
           <div className="tree-root"><Globe2 size={16} />{data.domain}</div>
           {data.ous.filter(o => !o.parent).map(o => node(o, 0))}
-          <button style={{ paddingLeft: 12 }} className={!q && here === GROUPS ? 'on' : ''} onClick={() => { setAt(GROUPS); setQuery(''); }}><UsersRound size={16} />Groups<em>{data.groups.length}</em></button>
+          <button style={{ paddingLeft: 12 }} className={!q && here === GROUPS ? 'on' : ''} onClick={() => { setAt(GROUPS); setQuery(''); }}><UsersRound size={16} />Groups<em>{data.groups.filter(g => !g.managed).length}</em></button>
+          <button style={{ paddingLeft: 12 }} className={!q && here === AUTO ? 'on' : ''} onClick={() => { setAt(AUTO); setQuery(''); }}><UsersRound size={16} />Everyone except…<em>{data.groups.filter(g => g.managed).length}</em></button>
         </div>
         <div className="card">
           {ous.length + users.length + groups.length === 0 ? (
@@ -195,11 +199,12 @@ function UserProperties({ user, data, first, onClose, act }: { user: User; data:
       </div>}
       {tab === 'Member Of' && <div className="stack">
         <ul className="members">
-          {user.groups.map(g => (
+          {user.groups.filter(g => !data.groups.find(x => x.name === g)?.managed).map(g => (
             <li key={g}><span className="obj"><UsersRound size={16} /></span><span><strong>{g}</strong><small>{data.groups.find(x => x.name === g)?.label ?? data.groups.find(x => x.name === g)?.description}</small></span>
               {g !== 'everyone' && !(g === 'admins' && self) && !data.groups.find(x => x.name === g)?.except && <button className="btn small ghost" onClick={() => member(g, false)}>Remove</button>}</li>
           ))}
         </ul>
+        <p className="muted">Also in {user.groups.filter(g => data.groups.find(x => x.name === g)?.managed).length} “everyone except…” groups, which the server keeps by itself.</p>
         <div className="row">
           <select value={joining} onChange={e => setJoining(e.target.value)} aria-label="Group"><option value="">Add to a group…</option>{data.groups.filter(g => !user.groups.includes(g.name) && !g.except).map(g => <option key={g.name}>{g.name}</option>)}</select>
           <button className="btn" disabled={!joining} onClick={() => member(joining, true).then(() => setJoining(''))}><Plus size={16} />Add</button>

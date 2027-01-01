@@ -62,12 +62,15 @@ function People({ path, isDir }: { path: string; isDir: boolean }) {
       <Field label="Share with">
         <select value={who} onChange={e => setWho(e.target.value)}>
           <option value="">Choose a person or group…</option>
-          {principals.map(p => <option key={`${p.kind}:${p.name}`} value={`${p.kind}:${p.name}`}>{p.kind === 'g' ? 'Group · ' : ''}{everyone(p)}</option>)}
-          {me.admin && <option value="except:">Everyone except…</option>}
+          {principals.filter(p => !p.managed).map(p => <option key={`${p.kind}:${p.name}`} value={`${p.kind}:${p.name}`}>{p.kind === 'g' ? 'Group · ' : ''}{everyone(p)}</option>)}
+          {me.admin && <option value="except:">Everyone except several…</option>}
+          <optgroup label="Everyone except one">
+            {principals.filter(p => p.managed).map(p => <option key={p.name} value={`g:${p.name}`}>{p.display}</option>)}
+          </optgroup>
         </select>
       </Field>
       {who === 'except:' && <ExceptPicker people={principals.filter(p => p.kind === 'u').map(p => ({ uid: p.name, name: p.display }))}
-        groups={principals.filter(p => p.kind === 'g' && p.name !== 'everyone' && p.display === p.name).map(p => p.name)} value={except} onChange={setExcept} />}
+        groups={principals.filter(p => p.kind === 'g' && p.name !== 'everyone' && !p.managed && p.display === p.name).map(p => p.name)} value={except} onChange={setExcept} />}
       <div className="grid2">
         <Field label="They can">
           <select value={level} onChange={e => setLevel(e.target.value as Level)}>

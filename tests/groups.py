@@ -30,15 +30,18 @@ def reads(u, folder):
     return on_web if on_web == on_smb else f"web {on_web}, SMB {on_smb}"
 
 
+no_carol = "everyone-except-carol"
+check("every user has one", all(members(f"everyone-except-{u}") == {"admin", "alice", "bob", "carol"} - {u} for u in ("admin", "alice", "bob", "carol")))
+check("every group has one", members("everyone-except-devs") == {"admin", "alice", "bob", "carol"} and members("everyone-except-admins") == {"alice", "bob", "carol"})
+check("but not the group of everyone", members("everyone-except-everyone") is None)
+dn = f"ou=groups,{env['LDAP_BASE_DN']}"
+rc, out = cli("sh", "-c", f"LDAPTLS_CACERT=/ca.crt ldapsearch -LLL -H ldaps://{HOST}:{LDAPSP} -D uid=alice,ou=people,{env['LDAP_BASE_DN']} -w {PW['alice']} -b {dn} '(cn={no_carol})' memberUid")
+check("another program reads it over LDAP", rc == 0 and "memberUid: bob" in out and "memberUid: carol" not in out, out)
 s, b = auto(users=["carol"])
-check("everyone except a user", s == 201 and b["name"] == "everyone-except-carol", b)
-no_carol = b["name"]
-check("it holds the others", members(no_carol) == {"admin", "alice", "bob"}, members(no_carol))
-s, b = auto(users=["carol"])
-check("asking again gives the same group", s == 200 and b["name"] == no_carol, b)
-s, b = auto(groups=["devs"])
-check("everyone except a group", s == 201, b)
-no_devs = b["name"]
+check("asking for it gives the server's group", s == 200 and b["name"] == no_carol, b)
+s, b = auto(users=["alice", "carol"])
+check("leaving out two makes one on request", s == 201 and b["name"] == "except-alice-carol" and members(b["name"]) == {"admin", "bob"}, b)
+no_devs = "everyone-except-devs"
 check("it holds everyone while the group is empty", members(no_devs) == {"admin", "alice", "bob", "carol"}, members(no_devs))
 check("leaving nobody out is refused", auto()[0] == 400)
 check("an unknown user is refused", auto(users=["nobody-here"])[0] == 400)
@@ -68,11 +71,26 @@ check("access returns", eventually(lambda: reads("bob", "two") is True, 20), rea
 
 s, b = admin.api("PUT", f"/admin/groups/{no_carol}/members", {"add": ["carol"]})
 check("its members cannot be edited", s == 400 and "carol" not in members(no_carol), (s, b))
+s, b = auto(users=["carol"], groups=["devs"])
+both = b["name"]
+check("one that leaves out a group and a person", s == 201, b)
 s, b = admin.api("DELETE", "/admin/groups/devs")
 check("the left-out group cannot be deleted", s == 400 and members("devs") is not None, (s, b))
-check("delete the automatic group", admin.ok("DELETE", f"/admin/groups/{no_devs}"))
-check("its access goes with it", eventually(lambda: reads("bob", "two") is False, 20) and not any(r["name"] == no_devs for r in admin.get("/admin/shares")[1]["rules"]))
-check("then the group can be deleted", admin.ok("DELETE", "/admin/groups/devs"))
+check("delete that one first", admin.ok("DELETE", f"/admin/groups/{both}"))
+s, b = admin.api("DELETE", f"/admin/groups/{no_devs}")
+check("the server's groups cannot be deleted by hand", s == 400 and members(no_devs) is not None, (s, b))
+check("the prefix is reserved", admin.api("POST", "/admin/groups", {"name": "everyone-except-zed"})[0] == 400)
+check("a group cannot take a user's name", admin.api("POST", "/admin/groups", {"name": "bob"})[0] == 400)
+check("a user cannot take a group's name", add_user(admin, "devs", PW["dave"])[0] == 400)
+check("delete the group", admin.ok("DELETE", "/admin/groups/devs"))
+check("its automatic group and that access go with it", members(no_devs) is None and eventually(lambda: reads("bob", "two") is False, 20)
+      and not any(r["name"] == no_devs for r in admin.get("/admin/shares")[1]["rules"]))
 check("delete the left-out user", admin.ok("DELETE", "/admin/users/carol"))
-check("a new account with that name is not left out", add_user(admin, "carol", PW["carol"])[0] == 201 and "carol" in members(no_carol), members(no_carol))
+check("their automatic group goes too", members(no_carol) is None)
+check("and returns with a new account of that name", add_user(admin, "carol", PW["carol"])[0] == 201 and "carol" not in members(no_carol), members(no_carol))
+long = "l" * 32
+check("the longest name works too", add_user(admin, long, PW["dave"])[0] == 201 and long not in members(f"everyone-except-{long}"))
+alice = web("alice")
+check("share with the long one", alice.share("homes/alice/one", f"g:everyone-except-{long}", "read")[0] == 204)
+check("and its members read over SMB", eventually(lambda: reads("dave", "one") is True, 20), reads("dave", "one"))
 finish()

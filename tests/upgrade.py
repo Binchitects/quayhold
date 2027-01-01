@@ -62,8 +62,9 @@ else:
     check("after: another domain can be added", admin.api("POST", "/admin/dns/zones", {"name": "new.test"})[0] == 201
           and admin.api("POST", "/admin/dns", {"zone": "new.test", "name": "@", "kind": "A", "value": "192.0.2.60"})[0] == 201
           and eventually(lambda: dig("new.test") == "192.0.2.60", 20))
-    s, b = admin.api("POST", "/admin/groups", {"name": "", "except": {"users": ["alice"]}})
-    check("after: an automatic group holds the existing users", s == 201 and any(g["name"] == b["name"] and set(g["members"]) == {"admin", "bob"} for g in admin.get("/admin/directory")[1]["groups"]), b)
+    auto = lambda: {g["name"]: set(g["members"]) for g in admin.get("/admin/directory")[1]["groups"] if g["managed"]}
+    check("after: every existing user and group gets its group, unasked", eventually(lambda: auto().get("everyone-except-alice") == {"admin", "bob"}
+          and auto().get("everyone-except-bob") == {"admin", "alice"} and auto().get("everyone-except-devs") == {"admin", "alice"}, 60), auto())
     s, events = admin.get("/admin/events", action="user-create")
     check("after: audit history kept", events["total"] >= 2, events)
     st = admin.get("/admin/storage")[1]

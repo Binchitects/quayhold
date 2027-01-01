@@ -197,7 +197,7 @@ fn basic(headers: &HeaderMap) -> Option<(String, String)> {
 
 fn claims(who: &Principal) -> Value {
     let u = &who.user;
-    let mut c = json!({ "sub": u.uid, "preferred_username": u.uid, "name": u.name, "groups": who.groups });
+    let mut c = json!({ "sub": u.uid, "preferred_username": u.uid, "name": u.name, "groups": who.listed_groups() });
     if !u.mail.is_empty() {
         c["email"] = u.mail.clone().into();
     }

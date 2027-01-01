@@ -15,7 +15,7 @@ export type Ace = {
   source: 'owner' | 'group' | 'admins' | 'grant'; from: string; expires: number | null; by: string;
 };
 export type Security = { path: string; isDir: boolean; canManage: boolean; owner: string; entries: Ace[] };
-export type Principal = { kind: 'u' | 'g'; name: string; display: string };
+export type Principal = { kind: 'u' | 'g'; name: string; display: string; managed?: boolean };
 export type Effective = { read: boolean; write: boolean; full: boolean; via: string[] };
 
 export type Ou = { dn: string; name: string; parent: string | null; description: string };
@@ -28,7 +28,7 @@ export type User = {
   uidNumber: number; groups: string[];
 };
 export type Except = { users: string[]; groups: string[] };
-export type Group = { name: string; dn: string; description: string; members: string[]; builtin: boolean; hasFolder: boolean; except: Except | null; label: string | null };
+export type Group = { name: string; dn: string; description: string; members: string[]; builtin: boolean; hasFolder: boolean; except: Except | null; label: string | null; managed: boolean };
 export type DirectoryData = { root: string; domain: string; ous: Ou[]; users: User[]; groups: Group[]; twoFactor: string[] };
 
 export type SharedItem = { dir: boolean; path: string; via: string | null; level: Level; expires: number | null; by: string };

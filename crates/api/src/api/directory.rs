@@ -116,6 +116,7 @@ pub async fn all(State(app): State<Shared>, auth: Auth) -> Res<Json<Value>> {
                 "name": g.cn, "dn": g.dn, "description": g.description, "members": g.members,
                 "builtin": g.cn == ADMIN_GROUP || g.cn == USERS_GROUP,
                 "except": auto.get(&g.cn), "label": auto.get(&g.cn).map(|e| e.label()),
+                "managed": auto.get(&g.cn).is_some_and(|e| crate::autogroups::standard(&g.cn, e)),
                 "hasFolder": app.data.join("groups").join(&g.cn).is_dir(),
             })
         })
@@ -322,9 +323,9 @@ pub async fn user_delete(State(app): State<Shared>, auth: Auth, Path(uid): Path<
     let home = format!("homes/{}", u.uid);
     remove_shares(&app, |s| (s.kind == "u" && s.id == u.uid_number) || shares::within(&s.path, &home)).await?;
     remove_share_defs(&app, &home)?;
-    for g in app.dir.groups().await? {
-        app.dir.set_member(&g, &u.uid, false).await?;
-    }
+    crate::autogroups::retire(&app, &u.uid, true).await?;
+    let leaving = app.dir.groups_of(&u.uid).await?;
+    app.dir.change_members(leaving.into_iter().map(|g| (g.dn, vec![u.uid.clone()], Vec::new())).collect()).await?;
     app.dir.delete(&u.dn).await?;
     crate::autogroups::forget_user(&app, &u.uid)?;
     crate::autogroups::sync(&app).await?;
@@ -370,8 +371,15 @@ pub async fn group_create(State(app): State<Shared>, auth: Auth, Json(f): Json<N
     if !valid_name(&f.name) {
         return Err(Error::bad("Group names use a–z, 0–9, dot, dash and underscore, and are not system names."));
     }
+    if f.name.starts_with(crate::autogroups::PREFIX) {
+        return Err(Error::bad("Names that start with everyone-except- are made by the server."));
+    }
     if app.dir.group(&f.name).await?.is_some() {
         return Err(Error::bad("That group already exists."));
+    }
+    // One name for one of the two, so that everyone-except-<name> says which is left out.
+    if app.dir.user(&f.name).await?.is_some() {
+        return Err(Error::bad("A user already has that name."));
     }
     let description = line(&f.description, 200)?;
     let gid = next_id(&app, "gidNumber", 30000).await?;
@@ -383,6 +391,7 @@ pub async fn group_create(State(app): State<Shared>, auth: Auth, Json(f): Json<N
         make_group_folder(&app, &f.name, gid).await?;
     }
     app.audit_as(&auth, "group-create", &f.name);
+    crate::autogroups::sync(&app).await?;
     Ok((StatusCode::CREATED, Json(json!({ "name": f.name }))))
 }
 
@@ -408,12 +417,14 @@ pub async fn group_delete(State(app): State<Shared>, auth: Auth, Path(name): Pat
     let _guard = app.write_lock.lock().await;
     let g = group_named(&app, &name).await?;
     crate::autogroups::check_delete(&app, &g.cn)?;
+    crate::autogroups::retire(&app, &g.cn, false).await?;
     let folder = format!("groups/{}", g.cn);
     remove_shares(&app, |s| (s.kind == "g" && s.id == g.gid) || shares::within(&s.path, &folder)).await?;
     remove_share_defs(&app, &folder)?;
     app.dir.delete(&g.dn).await?;
     crate::autogroups::forget_group(&app, &g.cn)?;
     shares::kick(&app, &g.members);
+    crate::autogroups::sync(&app).await?;
     archive(&app, &folder)?;
     app.audit_as(&auth, "group-delete", &name);
     Ok(StatusCode::NO_CONTENT)
@@ -554,11 +565,12 @@ pub async fn import(State(app): State<Shared>, auth: Auth, Json(f): Json<Import>
         let given = cols.get(3).copied().unwrap_or("");
         let password = if given.is_empty() { random_password(policy.min_length) } else { given.to_string() };
         let n = NewUser { uid, name, password: &password, ou: &f.ou, admin: false, mail, force_change: f.must_change };
-        match create_user(&app, &n).await {
+        match add_account(&app, &n).await {
             Ok(()) => created.push(json!({ "uid": uid, "password": if given.is_empty() { password.as_str() } else { "" } })),
             Err(e) => failed.push(json!({ "uid": uid, "reason": e.1 })),
         }
     }
+    crate::autogroups::sync(&app).await?;
     app.audit_as(&auth, "users-import", &format!("{} created, {} failed", created.len(), failed.len()));
     Ok(Json(json!({ "created": created, "failed": failed })))
 }
@@ -571,10 +583,11 @@ pub async fn users_csv(State(app): State<Shared>, auth: Auth) -> Res<Response> {
     auth.require_admin()?;
     let settings = app.settings();
     let groups = app.dir.groups().await?;
+    let auto = crate::autogroups::load(&app)?;
     let mut out = String::from("user,name,email,phone,title,department,unit,state,groups,expires,last_sign_in\n");
     let time = |t: i64| chrono::DateTime::from_timestamp(t, 0).map(|d| d.format("%Y-%m-%d %H:%M").to_string()).unwrap_or_default();
     for u in app.dir.users().await? {
-        let gs: Vec<&str> = groups.iter().filter(|g| g.members.contains(&u.uid)).map(|g| g.cn.as_str()).collect();
+        let gs: Vec<&str> = groups.iter().filter(|g| g.members.contains(&u.uid) && !auto.get(&g.cn).is_some_and(|e| crate::autogroups::standard(&g.cn, e))).map(|g| g.cn.as_str()).collect();
         let cells = [
             u.uid.clone(), u.name.clone(), u.mail.clone(), u.phone.clone(), u.title.clone(), u.department.clone(),
             parent_of(&u.dn).to_string(), state_of(&u, &settings).to_string(), gs.join(" "),
@@ -701,6 +714,13 @@ pub struct NewUser<'a> {
 }
 
 pub async fn create_user(app: &App, n: &NewUser<'_>) -> Res<()> {
+    add_account(app, n).await?;
+    crate::autogroups::sync(app).await
+}
+
+/// Makes the account without bringing the automatic groups up to date, so that an import can do
+/// that once for all.
+async fn add_account(app: &App, n: &NewUser<'_>) -> Res<()> {
     let (uid, name) = (n.uid, n.name.trim());
     if !valid_name(uid) {
         return Err(Error::bad("User names use a–z, 0–9, dot, dash and underscore, start with a letter, and are not system names."));
@@ -716,6 +736,9 @@ pub async fn create_user(app: &App, n: &NewUser<'_>) -> Res<()> {
     }
     if app.dir.user(uid).await?.is_some() {
         return Err(Error::bad("That user already exists."));
+    }
+    if app.dir.group(uid).await?.is_some() {
+        return Err(Error::bad("A group already has that name."));
     }
     if !app.dir.ous().await?.iter().any(|o| o == n.ou) {
         return Err(Error::bad("Unknown organisational unit."));
@@ -744,7 +767,7 @@ pub async fn create_user(app: &App, n: &NewUser<'_>) -> Res<()> {
     if n.force_change {
         app.dir.set_password(&user, n.password, true).await?;
     }
-    crate::autogroups::sync(app).await
+    Ok(())
 }
 
 pub async fn bootstrap(app: &App, user: &str, password: &str) -> anyhow::Result<()> {

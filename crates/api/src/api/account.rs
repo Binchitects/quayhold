@@ -110,15 +110,15 @@ pub async fn principals(State(app): State<Shared>, _auth: Auth) -> Res<Json<Valu
     let list: Vec<Value> = users
         .iter()
         .map(|u| json!({ "kind": "u", "name": u.uid, "display": u.name }))
-        .chain(groups.iter().map(|g| json!({ "kind": "g", "name": g.cn, "display": auto.get(&g.cn).map_or_else(|| g.cn.clone(), |e| e.label()) })))
+        .chain(groups.iter().map(|g| json!({ "kind": "g", "name": g.cn, "display": auto.get(&g.cn).map_or_else(|| g.cn.clone(), |e| e.label()),
+            "managed": auto.get(&g.cn).is_some_and(|e| crate::autogroups::standard(&g.cn, e)) })))
         .collect();
     Ok(Json(json!(list)))
 }
 
 /// How much room the signed-in user's folder and group folders have.
 pub async fn storage(State(app): State<Shared>, auth: Auth) -> Res<Json<Value>> {
-    let groups = app.dir.groups().await?;
-    let mine: Vec<String> = groups.iter().filter(|g| g.members.contains(&auth.user.uid)).map(|g| format!("groups/{}", g.cn)).collect();
+    let mine: Vec<String> = app.dir.groups_of(&auth.user.uid).await?.iter().map(|g| format!("groups/{}", g.cn)).collect();
     let home = format!("homes/{}", auth.user.uid);
     let list: Vec<Value> = crate::quota::usage(&app)
         .folders

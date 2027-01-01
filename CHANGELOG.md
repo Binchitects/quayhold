@@ -10,12 +10,16 @@ This project follows [Semantic Versioning](https://semver.org/).
   records with a TTL, wildcards and reverse zones.
 - The server's domain can be changed with `qhctl config set DOMAIN=…`. The certificate, DNS records
   and app addresses follow. The directory base keeps its old name.
-- Automatic "everyone except …" groups that keep their own members.
+- An automatic "everyone except …" group for every user and group, readable over LDAP, and further
+  ones that leave out several.
 - Uploads show their speed and the time left.
 - `--base-dn` for `qhctl install`, to restore a backup from a server whose domain was changed.
 
 ### Changed
 
+- A user and a group can no longer be created with the same name, and group names starting with
+  `everyone-except-` are reserved.
+- Faster sign-in checks: the directory is asked only for the groups of the person signing in.
 - DNS answers for a missing name or record carry an SOA record, and EDNS is supported.
 
 ## [0.5.2] - 2026-12-28

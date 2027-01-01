@@ -153,7 +153,7 @@ impl FromRequestParts<Shared> for Auth {
         if user.must_change && !matches!(parts.uri.path(), "/me" | "/password" | "/logout") {
             return Err(Error(StatusCode::FORBIDDEN, "Change your password to continue.".into()).into_response());
         }
-        let mine: Vec<_> = app.dir.groups().await.map_err(fail)?.into_iter().filter(|g| g.members.contains(&uid)).collect();
+        let mine: Vec<_> = app.dir.groups_of(&uid).await.map_err(fail)?;
         let admin = mine.iter().any(|g| g.cn == ADMIN_GROUP);
         // Where policy demands two-step sign-in, setting it up comes before anything else.
         if app.settings().requires_two_factor(admin)

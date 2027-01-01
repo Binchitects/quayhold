@@ -598,6 +598,40 @@ impl Directory {
         self.modify(&group.dn, vec![m]).await
     }
 
+    /// Changes many groups' members over one connection: automatic groups all change together.
+    pub async fn change_members(&self, changes: Vec<(String, Vec<String>, Vec<String>)>) -> Result<()> {
+        if changes.is_empty() {
+            return Ok(());
+        }
+        let mut ldap = self.admin().await?;
+        for (dn, out, inn) in changes {
+            let mut mods = Vec::new();
+            if !out.is_empty() {
+                mods.push(Mod::Delete("memberUid".to_string(), out.into_iter().collect::<HashSet<String>>()));
+            }
+            if !inn.is_empty() {
+                mods.push(Mod::Add("memberUid".to_string(), inn.into_iter().collect::<HashSet<String>>()));
+            }
+            ldap.with_controls(ldap3::controls::RelaxRules).modify(&dn, mods).await?.success()?;
+        }
+        Ok(())
+    }
+
+    /// The groups a user is in. The directory finds them by its index, without sending every
+    /// group's member list; `members` of each holds only that user.
+    pub async fn groups_of(&self, uid: &str) -> Result<Vec<Group>> {
+        let base = format!("ou=groups,{}", self.base);
+        let filter = format!("(&(objectClass=posixGroup)(memberUid={}))", ldap3::ldap_escape(uid));
+        let mut groups: Vec<Group> = self
+            .search(&base, &filter, &["cn", "gidNumber"])
+            .await?
+            .into_iter()
+            .filter_map(|e| Some(Group { cn: first(&e, "cn"), gid: first(&e, "gidNumber").parse().ok()?, members: vec![uid.to_string()], description: String::new(), dn: e.dn }))
+            .collect();
+        groups.sort_by(|a, b| a.cn.cmp(&b.cn));
+        Ok(groups)
+    }
+
     pub async fn add_group(&self, cn: &str, gid: u32) -> Result<()> {
         let dn = format!("cn={},ou=groups,{}", dn_escape(cn), self.base);
         let gid = gid.to_string();

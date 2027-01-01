@@ -377,7 +377,7 @@ async fn resolve(app: &App, token: &str, upload: bool) -> Res<(Link, Creds, bool
         .await?
         .filter(|u| u.uid_number == link.by_id && !u.disabled && !u.admin_lock && u.expires.is_none_or(|t| t > now))
         .ok_or_else(missing)?;
-    let mine: Vec<_> = app.dir.groups().await?.into_iter().filter(|g| g.members.contains(&link.by)).collect();
+    let mine: Vec<_> = app.dir.groups_of(&link.by).await?;
     let admin = mine.iter().any(|g| g.cn == ADMIN_GROUP);
     let creds = Creds { uid: user.uid_number, gid: USERS_GID, groups: mine.iter().map(|g| g.gid).chain([USERS_GID]).collect() };
     let rules = shares::load(app)?;

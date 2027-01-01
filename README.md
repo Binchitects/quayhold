@@ -6,7 +6,8 @@ connection needed once installed. One account opens the web app and the network 
 ## Features
 
 - **Accounts:** users, groups and organisational units in OpenLDAP, managed from the web,
-  including automatic "everyone except…" groups.
+  with an "everyone except…" group kept
+  for every user and group.
 - **Files:** SMB 3 network drives and a web file manager that share one set of permissions.
 - **Upload requests:** a link through which people without an account send you files.
 - **Notifications:** what was shared with you, what arrived, and changes in folders you watch.

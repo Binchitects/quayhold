@@ -456,7 +456,7 @@ pub async fn effective(State(app): State<Shared>, auth: Auth, Query(q): Query<Ch
         return Err(Error::forbidden());
     }
     let u = app.dir.user(&q.user).await?.ok_or_else(|| Error::bad("No such user."))?;
-    let mine: Vec<Group> = app.dir.groups().await?.into_iter().filter(|g| g.members.contains(&u.uid)).collect();
+    let mine: Vec<Group> = app.dir.groups_of(&u.uid).await?;
     let creds = Creds { uid: u.uid_number, gid: USERS_GID, groups: mine.iter().map(|g| g.gid).chain([USERS_GID]).collect() };
     let admin = mine.iter().any(|g| g.cn == ADMIN_GROUP);
     let full = may_manage(admin, &u.uid, &creds, &path, &rules);
