@@ -1,5 +1,5 @@
 """`seed` fills a stack through its API; `verify` checks the same data after the upgrade."""
-import sys, time
+import subprocess, sys, time
 from common import *
 
 PW = {"alice": "Zq7-alice-pass-1", "bob": "Zq7-bob-pass-1"}
@@ -79,4 +79,18 @@ else:
     probe = lambda: cli("curl", "-s", "-o", "/dev/null", "-w", "%{http_code}", "--cacert", "/ca.crt", "--resolve", f"{name}:{WEB}:{HOST}", f"https://{name}:{WEB}/")[1]
     check("after: its route asks for sign-in", eventually(lambda: probe() == "302", 30), probe())
     check("after: existing files can be searched by their contents", eventually(lambda: any(r["path"] == "homes/alice/proj/doc.txt" for r in bob.api("POST", "/search", {"q": "alice data"})[1]["results"]), 90), bob.api("POST", "/search", {"q": "alice data"}))
+    # The upgraded server must also survive a change of domain.
+    new = "office.example.test"
+    p = subprocess.run([f"{STACK}/bin/qhctl", "--root", STACK, "config", "set", f"DOMAIN={new}"], capture_output=True, text=True)
+    check("after: the domain can be changed", p.returncode == 0, p.stdout + p.stderr)
+    admin = admin_session()
+    check("after the change: admin signs in", True)
+    check("after the change: new names resolve", eventually(lambda: dig(f"printer.{new}") == "192.0.2.50" and dig(f"files.{new}") == env["LAN_IP"], 30))
+    time.sleep(5)
+    rc, out = ldap_bind("alice", PW["alice"])
+    check("after the change: LDAP sign-in works", rc == 0, out)
+    ok, out = smb_ok("users", "bob", PW["bob"], "cd alice/proj; get doc.txt /files/u2.txt")
+    check("after the change: SMB reads", ok, out)
+    bob = Web()
+    check("after the change: web reads", bob.login("bob", PW["bob"]) and bob.download("homes/alice/proj/doc.txt") == (200, "alice data\n"))
 finish()

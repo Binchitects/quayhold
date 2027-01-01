@@ -504,6 +504,31 @@ fn moved(name: &str, old: &str, new: &str) -> String {
     }
 }
 
+/// The records as they are after the server's domain changes. The new name may already be one of
+/// the further domains: then the server's own records take the place of those they collide with,
+/// or the server's name could lead somewhere else.
+fn renamed(records: Vec<Record>, old: &str, new: &str) -> Vec<Record> {
+    let (mut ours, mut others) = (Vec::new(), Vec::new());
+    for mut r in records {
+        let name = moved(&r.name, old, new);
+        let was_moved = name != r.name;
+        r.name = name;
+        // The host a record points at is the last word of its value.
+        if ["CNAME", "PTR", "NS", "MX", "SRV"].contains(&r.kind.as_str()) {
+            let (before, host) = r.value.rsplit_once(' ').map_or(("", r.value.as_str()), |(b, h)| (b, h));
+            let host = moved(host.trim_end_matches('.'), old, new);
+            r.value = if before.is_empty() { host } else { format!("{before} {host}") };
+        }
+        if was_moved { &mut ours } else { &mut others }.push(r);
+    }
+    let address = |k: &str| k == "A" || k == "AAAA";
+    others.retain(|o: &Record| {
+        !ours.iter().any(|m: &Record| m.name == o.name && (m.kind == "CNAME" || o.kind == "CNAME" || (address(&m.kind) && address(&o.kind)) || (m.kind == o.kind && m.value == o.value)))
+    });
+    others.extend(ours);
+    others
+}
+
 /// When the server's domain has been changed (`qhctl config set DOMAIN=…`), or a backup from
 /// before the change was restored, the records and app addresses under the old name follow.
 pub fn adopt_domain(app: &App) -> anyhow::Result<()> {
@@ -512,20 +537,7 @@ pub fn adopt_domain(app: &App) -> anyhow::Result<()> {
         return Ok(());
     }
     let (old, new) = (std::mem::replace(&mut zone.domain, app.domain.clone()), app.domain.clone());
-    let mut records: Vec<Record> = Vec::new();
-    for mut r in zone.records {
-        r.name = moved(&r.name, &old, &new);
-        // The host a record points at is the last word of its value.
-        if ["CNAME", "PTR", "NS", "MX", "SRV"].contains(&r.kind.as_str()) {
-            let (before, host) = r.value.rsplit_once(' ').map_or(("", r.value.as_str()), |(b, h)| (b, h));
-            let host = moved(host.trim_end_matches('.'), &old, &new);
-            r.value = if before.is_empty() { host } else { format!("{before} {host}") };
-        }
-        if !records.iter().any(|x| x.name == r.name && x.kind == r.kind && x.value == r.value) {
-            records.push(r);
-        }
-    }
-    zone.records = records;
+    zone.records = renamed(zone.records, &old, &new);
     zone.zones.retain(|z| !under(z, &new));
     // The app list first: if this stops half way, the next start does both again.
     crate::apps::domain_changed(app, &old, &new)?;
@@ -677,7 +689,20 @@ pub async fn antivirus(auth: Auth) -> Res<Json<Value>> {
 
 #[cfg(test)]
 mod tests {
-    use super::moved;
+    use super::{moved, renamed, Record};
+
+    #[test]
+    fn a_taken_over_domain_gives_way() {
+        let r = |name: &str, kind: &str, value: &str| Record { name: name.into(), kind: kind.into(), value: value.into(), ttl: None };
+        let out = renamed(vec![
+            r("files.old.lan", "A", "10.0.0.1"), r("old.lan", "A", "10.0.0.1"),
+            r("company.lan", "A", "10.9.9.9"), r("files.company.lan", "CNAME", "x.company.lan"),
+            r("company.lan", "MX", "10 mail.company.lan"), r("web.company.lan", "A", "10.9.9.8"),
+        ], "old.lan", "company.lan");
+        let mut got: Vec<String> = out.iter().map(|r| format!("{} {} {}", r.name, r.kind, r.value)).collect();
+        got.sort();
+        assert_eq!(got, ["company.lan A 10.0.0.1", "company.lan MX 10 mail.company.lan", "files.company.lan A 10.0.0.1", "web.company.lan A 10.9.9.8"]);
+    }
 
     #[test]
     fn names_follow_the_domain() {

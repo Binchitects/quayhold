@@ -80,7 +80,8 @@ sudo qhctl config set DOMAIN=office.home.arpa
 ```
 
 The server issues a new certificate from the same CA, so clients need no new certificate. Records
-and app addresses under the old name move to the new one. Afterwards:
+and app addresses under the old name move to the new one. If the new name is already one of your
+domains, its records are kept, except where the server's own records use the same name. Afterwards:
 
 - use the new address in browsers, network drives and DNS-over-TLS clients;
 - give apps that sign in through Quayhold the new issuer and addresses.
